@@ -1,0 +1,22 @@
+{
+  "name": "vizorise-remotion",
+  "version": "1.0.0",
+  "description": "Remotion editorial motion renderer for Vizorise",
+  "scripts": {
+    "build": "remotion bundle src/index.ts"
+  },
+  "dependencies": {
+    "@remotion/paths": "^4.0.549",
+    "@remotion/shapes": "^4.0.549",
+    "@remotion/transitions": "^4.0.0",
+    "lucide-react": "^0.460.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.0"
+  },
+  "devDependencies": {
+    "@remotion/cli": "^4.0.0",
+    "@types/react": "^18.3.0",
+    "typescript": "^5.6.0"
+  }
+}

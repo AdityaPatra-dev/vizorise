@@ -1,0 +1,65 @@
+export interface VideoStyleTokens {
+  bg_color: string;
+  surface_color: string;
+  border_color: string;
+  text_primary: string;
+  text_muted: string;
+  accent_primary: string;
+  semantic_palette: Record<string, string>;
+  font_sans: string;
+  font_mono: string;
+}
+
+export const DEFAULT_STYLE: VideoStyleTokens = {
+  bg_color: "#1e1e1e",
+  surface_color: "#262626",
+  border_color: "#3a3a3a",
+  text_primary: "#f3f4f6",
+  text_muted: "#9ca3af",
+  accent_primary: "#f59e0b",
+  semantic_palette: {
+    q: "#38bdf8",
+    k: "#a855f7",
+    v: "#22c55e",
+    warn: "#ef4444",
+  },
+  font_sans: "Inter, system-ui, -apple-system, sans-serif",
+  font_mono: "JetBrains Mono, ui-monospace, SFMono-Regular, monospace",
+};
+
+export interface AnimationBeatProps {
+  beat_id: string;
+  start_frame: number;
+  end_frame: number;
+  active_elements: string[];
+  element_states: Record<string, string>;
+  visual_intent: string;
+}
+
+export interface VizoriseSceneProps {
+  scene_id: string;
+  title: string;
+  objective: string;
+  visual_metaphor: string;
+  duration_frames: number;
+  fps: number;
+  style: VideoStyleTokens;
+  beats: AnimationBeatProps[];
+  archetype?: string;
+  visual_payload?: Record<string, any>;
+}
+
+/** Clamped interpolate helper that prevents non-monotonic inputRange crashes. */
+export function safeInterpolate(
+  frame: number,
+  startFrame: number,
+  endFrame: number,
+  outStart: number,
+  outEnd: number
+): number {
+  const safeEnd = endFrame > startFrame ? endFrame : startFrame + 1;
+  if (frame <= startFrame) return outStart;
+  if (frame >= safeEnd) return outEnd;
+  const t = (frame - startFrame) / (safeEnd - startFrame);
+  return outStart + t * (outEnd - outStart);
+}

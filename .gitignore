@@ -1,0 +1,13 @@
+.venv/
+.env
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+output/
+.DS_Store
+node_modules/
+.pytest_cache/
+remotion/build/
+*.mp4
+ChatGPT-Project Feedback!*.md

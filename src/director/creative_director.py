@@ -1,0 +1,334 @@
+"""
+Vizorise Creative Director
+--------------------------
+Takes a SceneScript + actual TTS WordTimingTrack and produces a lightweight,
+versioned SceneSpec with:
+- Pedagogical visual metaphor & renderer choice ("manim" | "remotion")
+- Persistent visual element IDs across beats (continuity)
+- AnimationBeats anchored to exact word indices in the TTS timing track
+"""
+
+from __future__ import annotations
+
+import re
+
+from src.audio.word_sync import SceneTimingTrack
+from src.config import (
+    AnimationBeat,
+    PersistentElement,
+    SceneScript,
+    SceneSpec,
+    TopicKnowledgeBase,
+    compute_content_hash,
+)
+from src.knowledge.researcher import ask_json
+from src.llm.client import get_config
+
+DIRECTOR_SYSTEM_PROMPT = """You are the Creative Director for Vizorise, creating 3Blue1Brown / ZacharyLLM-grade visual explanations.
+Given a SceneScript and its exact indexed TTS words, design a SceneSpec with:
+1. `title`: a crisp, descriptive 3-6 word title (never "Part 1" or "Part 2").
+2. `objective`: what the viewer should understand.
+3. `visual_metaphor`: the concrete visual story (NEVER default to generic square-box flowcharts!).
+4. `renderer`: "manim" (math, geometry, Q/K/V vector projections, physics, equations) or "remotion" (kinetic typography, matrices, comparisons, formula substitutions, quote cards).
+5. `archetype` (when renderer is "remotion"): pick the BEST fit and NEVER repeat the same archetype back-to-back:
+   - "custom_svg": bespoke AI-authored inline SVG + lucide-react illustration (use for custom metaphors like gauges, scales, servers, UI mockups, or architecture stacks)
+   - "token_matrix_sim": causal token-by-token grid + bottom progress scrubber
+   - "comparison_split": side-by-side Before vs After / O(N^2) vs O(N) comparison cards with live metrics
+   - "formula_substitution": symbolic equation + live plugged-in numbers + optimization pills
+   - "editorial_quote": highlighted takeaway / paper-style quote card + kinetic emphasis
+6. `visual_payload`: scene-specific structured data for that archetype (e.g., `subtitle`, `headline`, `highlight_word`, `left_card`, `right_card`, `formula_sym`, `formula_num`, `tags`, `quote_text`, `quote_source`).
+7. `persistent_elements`: visual objects with stable `element_id`s that persist and transform across beats.
+8. `beats`: 2-4 meaningful visual beats anchored to exact `word_index_start` and `word_index_end` from the provided word list.
+
+Return ONLY valid JSON:
+{
+  "title": "...",
+  "objective": "...",
+  "visual_metaphor": "...",
+  "renderer": "remotion",
+  "archetype": "comparison_split",
+  "visual_payload": {},
+  "transition_in": "fade",
+  "transition_out": "camera_zoom",
+  "persistent_elements": [
+    {"element_id": "main_visual", "kind": "comparison", "label": "..."}
+  ],
+  "beats": [
+    {
+      "beat_id": "b1",
+      "word_index_start": 0,
+      "word_index_end": 12,
+      "active_elements": ["main_visual"],
+      "element_states": {"main_visual": "phase_1"},
+      "visual_intent": "..."
+    }
+  ]
+}"""
+
+
+def _format_indexed_words(track: SceneTimingTrack) -> str:
+    return " ".join(f"[{i}:{w.word}]" for i, w in enumerate(track.words))
+
+
+def _infer_remotion_archetype(script: SceneScript) -> tuple[str, dict]:
+    """Infer a distinct Remotion archetype and rich payload from narration if LLM omitted it."""
+    text = f"{script.title} {script.narration_script} {script.rough_visual_idea}".lower()
+    if any(k in text for k in ("gb", "mb", "layer", "4096", "tradeoff", "memory", "formula", "bytes", "quantization", "paged")):
+        return "formula_substitution", {
+            "subtitle": "Memory Footprint · 7B Model (FP16)",
+            "formula_sym": "KV Memory = 2 × L × H_kv × d_h × seq_len × bytes",
+            "formula_num": "2 × 32 × 32 × 128 × 4096 × 2B ≈ 2.1 GB (1.3 GB w/ GQA)",
+            "tags": ["INT8 / FP8 Quantization", "Sliding Window Attention", "PagedAttention (vLLM)"],
+        }
+    if any(k in text for k in ("bottom line", "turns", "turning", "interactive", "vs", "linear", "impactful", "speedup")):
+        return "comparison_split", {
+            "subtitle": "Complexity & Throughput Impact",
+            "left_card": {
+                "badge": "WITHOUT KV CACHE",
+                "title": "O(N²) Recompute",
+                "metric": "Re-projects all past K, V",
+                "detail": "Compute grows quadratically with sequence length; stalls interactive decoding.",
+            },
+            "right_card": {
+                "badge": "WITH KV CACHE",
+                "title": "O(N) Streaming",
+                "metric": "1 new Query per step",
+                "detail": "Past Keys & Values read directly from HBM; unlocks real-time token streaming.",
+            },
+            "highlight_note": "Single most impactful inference optimization in modern LLMs.",
+        }
+    if any(k in text for k in ("quote", "paper", "research", "insight", "key takeaway")):
+        return "editorial_quote", {
+            "quote_text": script.narration_script,
+            "highlight_phrase": "KV caching",
+            "quote_source": script.title,
+        }
+    return "token_matrix_sim", {
+        "subtitle": "Autoregressive Decoding · Without KV Cache",
+        "headline": "One new token shouldn't cost a thousand recomputations.",
+        "highlight_word": "thousand",
+    }
+
+
+def _resolve_beat_frames(
+    raw_beats: list[dict],
+    track: SceneTimingTrack,
+    segment_id: str,
+) -> list[AnimationBeat]:
+    """Anchor LLM beat word indices deterministically to TTS frame boundaries."""
+    total_words = len(track.words)
+    total_frames = max(30, track.total_frames or 30)
+
+    if total_words > 0 and not raw_beats:
+        # Auto-split into 3 even, progressive beats so no scene is ever a 1-beat static slide
+        chunk = max(1, total_words // 3)
+        raw_beats = [
+            {"beat_id": "b1", "word_index_start": 0, "word_index_end": min(total_words - 1, chunk - 1), "visual_intent": "Introduce core visual"},
+            {"beat_id": "b2", "word_index_start": min(total_words - 1, chunk), "word_index_end": min(total_words - 1, 2 * chunk - 1), "visual_intent": "Develop key mechanism"},
+            {"beat_id": "b3", "word_index_start": min(total_words - 1, 2 * chunk), "word_index_end": total_words - 1, "visual_intent": "Highlight result and takeaway"},
+        ]
+
+    if total_words == 0 or not raw_beats:
+        return [
+            AnimationBeat(
+                beat_id="b1",
+                segment_id=segment_id,
+                timing_track_version="1.0",
+                word_index_start=0,
+                word_index_end=max(0, total_words - 1),
+                start_frame=0,
+                end_frame=total_frames - 1,
+                active_elements=[],
+                element_states={},
+                visual_intent="Visual explanation synced to narration.",
+            )
+        ]
+
+    resolved: list[AnimationBeat] = []
+    for idx, rb in enumerate(raw_beats):
+        w_start = max(0, min(total_words - 1, int(rb.get("word_index_start", 0))))
+        w_end = max(w_start, min(total_words - 1, int(rb.get("word_index_end", total_words - 1))))
+
+        s_frame = track.words[w_start].start_frame or 0
+        e_frame = track.words[w_end].end_frame or (s_frame + 15)
+        if idx == 0:
+            s_frame = 0
+        if idx == len(raw_beats) - 1:
+            e_frame = max(e_frame, total_frames - 1)
+        if resolved and s_frame <= resolved[-1].end_frame:
+            s_frame = min(total_frames - 2, resolved[-1].end_frame + 1)
+        e_frame = max(s_frame + 1, min(total_frames - 1, e_frame))
+
+        resolved.append(
+            AnimationBeat(
+                beat_id=str(rb.get("beat_id") or f"b{idx + 1}"),
+                segment_id=segment_id,
+                timing_track_version="1.0",
+                word_index_start=w_start,
+                word_index_end=w_end,
+                start_frame=s_frame,
+                end_frame=e_frame,
+                active_elements=list(rb.get("active_elements", [])),
+                element_states={str(k): str(v) for k, v in (rb.get("element_states") or {}).items()},
+                visual_intent=str(rb.get("visual_intent", "")),
+            )
+        )
+    return resolved
+
+
+async def direct_scene(
+    script: SceneScript,
+    timing_track: SceneTimingTrack,
+    kb: TopicKnowledgeBase,
+    prev_archetype: str | None = None,
+) -> SceneSpec:
+    """Produce a lightweight, word-indexed SceneSpec for a single macro-scene."""
+    cfg = get_config()
+    total_frames = max(30, timing_track.total_frames or 30)
+    narration_hash = compute_content_hash(script.narration_script)
+
+    if not cfg.api_key or cfg.api_key == "your-api-key-here":
+        return _offline_scene_spec(script, timing_track, total_frames, narration_hash)
+
+    prompt = (
+        f"Topic: {kb.topic}\n"
+        f"Scene ID: {script.scene_id}\n"
+        f"Title: {script.title}\n"
+        f"Rough Visual Idea: {script.rough_visual_idea}\n"
+        f"Preferred Renderer: {script.preferred_renderer or 'auto'}\n"
+        f"Total Frames ({timing_track.fps}fps): {total_frames}\n\n"
+        f"Indexed Words:\n{_format_indexed_words(timing_track)}\n\n"
+        f"Relevant Equations: {kb.equations}\n"
+        f"Relevant Examples: {kb.examples}"
+    )
+    data = await ask_json(
+        prompt=prompt,
+        system_prompt=DIRECTOR_SYSTEM_PROMPT,
+        temperature=0.35,
+    )
+    persistent = [
+        PersistentElement(**pe)
+        for pe in data.get("persistent_elements", [])
+        if isinstance(pe, dict) and pe.get("element_id")
+    ]
+    beats = _resolve_beat_frames(
+        data.get("beats", []), timing_track, segment_id=script.scene_id
+    )
+    renderer = data.get("renderer") or script.preferred_renderer or "remotion"
+    if renderer not in ("manim", "remotion"):
+        renderer = "remotion"
+
+    inferred_arch, inferred_payload = _infer_remotion_archetype(script)
+    archetype = data.get("archetype") or (inferred_arch if renderer == "remotion" else None)
+    if renderer == "remotion" and archetype == prev_archetype:
+        cycle = ["token_matrix_sim", "comparison_split", "formula_substitution", "editorial_quote"]
+        archetype = next((a for a in cycle if a != prev_archetype), "comparison_split")
+        if not data.get("visual_payload"):
+            _, inferred_payload = _infer_remotion_archetype(
+                SceneScript(
+                    scene_id=script.scene_id,
+                    order=script.order,
+                    title=script.title,
+                    narration_script=script.narration_script + (
+                        " vs linear" if archetype == "comparison_split"
+                        else " quote insight" if archetype == "editorial_quote"
+                        else " memory bytes" if archetype == "formula_substitution"
+                        else ""
+                    ),
+                    rough_visual_idea=script.rough_visual_idea,
+                )
+            )
+    visual_payload = data.get("visual_payload") or (inferred_payload if renderer == "remotion" else {})
+    title = str(data.get("title") or script.title)
+    if title.lower().startswith("part ") and len(title) <= 8:
+        title = inferred_payload.get("subtitle", script.objective if hasattr(script, "objective") else title)
+
+    return SceneSpec(
+        scene_id=script.scene_id,
+        title=title,
+        objective=str(data.get("objective", title)),
+        visual_metaphor=str(data.get("visual_metaphor", script.rough_visual_idea or title)),
+        renderer=renderer,
+        archetype=archetype,
+        visual_payload=visual_payload,
+        transition_in=data.get("transition_in", "fade"),
+        transition_out=data.get("transition_out", "fade"),
+        persistent_elements=persistent,
+        duration_frames=total_frames,
+        fps=timing_track.fps,
+        narration_hash=narration_hash,
+        beats=beats,
+    )
+
+
+def _offline_scene_spec(
+    script: SceneScript,
+    track: SceneTimingTrack,
+    total_frames: int,
+    narration_hash: str,
+) -> SceneSpec:
+    """Deterministic SceneSpec splitting sentences into word-indexed AnimationBeats."""
+    n_words = max(1, len(track.words))
+    mid = max(0, n_words // 2 - 1)
+    if script.preferred_renderer == "manim":
+        elements = [
+            PersistentElement(element_id="qkv_matrices", kind="matrix", label="Q K V Matrices"),
+            PersistentElement(element_id="kv_formula", kind="equation", label="KV Cache Memory"),
+        ]
+        raw_beats = [
+            {
+                "beat_id": "b1",
+                "word_index_start": 0,
+                "word_index_end": mid,
+                "active_elements": ["qkv_matrices"],
+                "element_states": {"qkv_matrices": "cache_locked"},
+                "visual_intent": "Show past Key and Value slices locked in cache while only new Query projects.",
+            },
+            {
+                "beat_id": "b2",
+                "word_index_start": min(n_words - 1, mid + 1),
+                "word_index_end": n_words - 1,
+                "active_elements": ["qkv_matrices", "kv_formula"],
+                "element_states": {"qkv_matrices": "shrunk", "kv_formula": "substituted"},
+                "visual_intent": "Transform cached K/V dimensions into the 2 * L * H_kv * d_h * bytes equation with live values.",
+            },
+        ]
+    else:
+        elements = [
+            PersistentElement(element_id="hook_title", kind="text_callout", label=script.title),
+            PersistentElement(element_id="token_grid", kind="matrix", label="Token Recomputation Grid"),
+        ]
+        raw_beats = [
+            {
+                "beat_id": "b1",
+                "word_index_start": 0,
+                "word_index_end": mid,
+                "active_elements": ["hook_title", "token_grid"],
+                "element_states": {"token_grid": "growing_redundant"},
+                "visual_intent": "Kinetic headline with amber highlight transitioning into token matrix recomputing past K/V rows.",
+            },
+            {
+                "beat_id": "b2",
+                "word_index_start": min(n_words - 1, mid + 1),
+                "word_index_end": n_words - 1,
+                "active_elements": ["token_grid"],
+                "element_states": {"token_grid": "wasted_compute_highlighted"},
+                "visual_intent": "Zoom into redundant amber cells to emphasize O(N^2) wasted compute.",
+            },
+        ]
+
+    beats = _resolve_beat_frames(raw_beats, track, segment_id=script.scene_id)
+    return SceneSpec(
+        scene_id=script.scene_id,
+        title=script.title,
+        objective=script.title,
+        visual_metaphor=script.rough_visual_idea,
+        renderer=script.preferred_renderer or "remotion",
+        transition_in="fade",
+        transition_out="camera_zoom",
+        persistent_elements=elements,
+        duration_frames=total_frames,
+        fps=track.fps,
+        narration_hash=narration_hash,
+        beats=beats,
+    )
