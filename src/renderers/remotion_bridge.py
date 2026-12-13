@@ -38,6 +38,7 @@ AVAILABLE IMPORTS (use ONLY these):
 - `import { AbsoluteFill, spring, useCurrentFrame, useVideoConfig } from "remotion";`
 - `import { CameraViewport } from "../components/CameraViewport";`
 - `import { DEFAULT_STYLE, VizoriseSceneProps, safeInterpolate } from "../design/tokens";`
+- `import { EditorialSpreadLayout, PersonAtDesk, DeviceMockup, ServerRack, BalanceScale, GaugeMeter } from "../illustrations/EditorialKit";`
 - `import { evolvePath } from "@remotion/paths";` (optional, for animating SVG stroke drawing)
 - `import { Circle, Rect, Triangle } from "@remotion/shapes";` (optional)
 - `import { Cpu, Database, Server, Zap, Layers, ArrowRight, CheckCircle2, AlertTriangle, Cloud, HardDrive } from "lucide-react";` (any standard lucide-react icon)
@@ -45,7 +46,7 @@ AVAILABLE IMPORTS (use ONLY these):
 STRICT DESIGN & SAFETY RULES:
 1. Export `export const ActiveCustomScene: React.FC<VizoriseSceneProps> = (props) => { ... };`.
 2. Visual identity: `style = { ...DEFAULT_STYLE, ...(props.style || {}) }`. Background is `style.bg_color` (`#1e1e1e`), cards are `style.surface_color` (`#262626`) with `1px solid ${style.border_color}`, active focus is `style.accent_primary` (`#f59e0b`).
-3. Fill 75-85% of the 1920x1080 canvas! Use bold typography (headings 32-48px, body/labels 22-30px), custom inline `<svg>` illustrations (e.g., gauges, scales, token grids, memory bars, flow arrows, UI mockups), and crisp spacing.
+3. Use `<EditorialSpreadLayout left={...} center={...} right={...} />` for multi-zone storytelling (combining metrics/characters + animated vector `<svg>` mechanism + highlighted quote/callout) filling 75-85% of the 1920x1080 canvas! Use bold typography (headings 32-48px, body/labels 22-30px).
 4. NEVER use raw `interpolate()`—always use `safeInterpolate(frame, startFrame, endFrame, outStart, outEnd)` so frame ranges never crash.
 5. Animate progressively across `props.beats` (`beats[0]`, `beats[1]`, etc.) and wrap the main stage in `<CameraViewport keyframes={...}>`.
 6. NEVER fetch external URLs or images. Everything must be inline SVG, HTML/CSS, or `lucide-react` icons.
