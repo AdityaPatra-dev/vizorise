@@ -31,9 +31,9 @@ Given a SceneScript and its exact indexed TTS words, design a SceneSpec with:
 3. `visual_metaphor`: the concrete visual story (NEVER default to generic square-box flowcharts!).
 4. `renderer`: "manim" (math, geometry, Q/K/V vector projections, physics, equations) or "remotion" (kinetic typography, matrices, comparisons, formula substitutions, quote cards).
 5. `archetype` (when renderer is "remotion"): pick the BEST fit and NEVER repeat the same archetype back-to-back:
-   - "data_story": Multi-panel synchronized data & math story (`ScatterPlot` baseline vs smoothly rotating fitted line + resizing squared-error boxes, KaTeX `AnnotatedFormula` with plain-English sub-labels, and `BarSeries`). Ideal for ML, statistics, loss, optimization, and quantitative tradeoffs.
-   - "animated_flowchart": Level 2 data-driven system diagram with semantic layout_mode ("pipeline" | "split_stage"), nodes, animated wires/packets, optional CodeWindow, DatabaseCylinder, RingGauge, and DataTableCard, progressively mounted via `active_elements` and `element_states`.
-   - "custom_svg": bespoke AI-authored inline SVG + lucide-react illustration (reserve for unusual bespoke metaphors not covered by Level 2).
+   - "custom_svg": bespoke custom-drawn visual scene (output JSON metadata only; code is generated in a later stage).
+   - "data_story": multi-panel synchronized scatter plot, squared-error boxes, formula, and bar chart.
+   - "animated_flowchart": data-driven system diagram with nodes, animated wires/packets, optional code panel, gauges, and table.
    - "token_matrix_sim": causal token-by-token grid + bottom progress scrubber.
    - "comparison_split": side-by-side Before vs After comparison cards with live metrics.
    - "formula_substitution": symbolic equation + live plugged-in numbers + optimization pills.
@@ -41,6 +41,8 @@ Given a SceneScript and its exact indexed TTS words, design a SceneSpec with:
 6. `visual_payload`: scene-specific structured data for that archetype (e.g., for `data_story`: `subtitle`, `points`, `baseline_line`, `fitted_line`, `baseline_callout`, `latex`, `annotations`, `error_bars`, `bar_threshold`; for `animated_flowchart`: `layout_mode`, `nodes`, `wires`, `code_lines`, `metrics`, `table`, `store`).
 7. `persistent_elements`: visual objects with stable `element_id`s that persist and transform across beats (and across consecutive scenes when `previous_scene_elements` are provided).
 8. `beats`: 5-7 tight, lively micro-beats (roughly 2-3 seconds each) anchored to exact `word_index_start` and `word_index_end` from the provided word list so visuals continuously react to narration.
+
+CRITICAL: Output ONLY the short SceneSpec JSON brief below. Do NOT write React/TSX/Python code here (TSX is generated in the next stage); for "custom_svg", keep `visual_payload` as `{}` or short metadata.
 
 Return ONLY valid JSON:
 {
@@ -168,19 +170,26 @@ def _resolve_beat_frames(
         ]
 
     resolved: list[AnimationBeat] = []
+    n_beats = len(raw_beats)
+    even_span = max(2, total_frames // max(1, n_beats))
     for idx, rb in enumerate(raw_beats):
         w_start = max(0, min(total_words - 1, int(rb.get("word_index_start", 0))))
         w_end = max(w_start, min(total_words - 1, int(rb.get("word_index_end", total_words - 1))))
 
         s_frame = track.words[w_start].start_frame or 0
-        e_frame = track.words[w_end].end_frame or (s_frame + 15)
+        e_frame = track.words[w_end].end_frame or (s_frame + even_span - 1)
         if idx == 0:
             s_frame = 0
-        if idx == len(raw_beats) - 1:
-            e_frame = max(e_frame, total_frames - 1)
         if resolved and s_frame <= resolved[-1].end_frame:
-            s_frame = min(total_frames - 2, resolved[-1].end_frame + 1)
-        e_frame = max(s_frame + 1, min(total_frames - 1, e_frame))
+            # Redistribute evenly if LLM beat word ranges overlap or pack at the end
+            s_frame = resolved[-1].end_frame + 1
+            remaining = max(1, n_beats - idx)
+            e_frame = s_frame + max(1, (total_frames - s_frame) // remaining) - 1
+        if idx == n_beats - 1:
+            e_frame = total_frames - 1
+        else:
+            max_end = total_frames - 1 - (n_beats - 1 - idx) * 2
+            e_frame = max(s_frame + 1, min(max_end, e_frame))
 
         resolved.append(
             AnimationBeat(
@@ -240,6 +249,16 @@ async def direct_scene(
         system_prompt=DIRECTOR_SYSTEM_PROMPT,
         temperature=0.35,
     )
+    if not data.get("beats") or not data.get("visual_metaphor"):
+        data = await ask_json(
+            prompt=(
+                f"{prompt}\n\nIMPORTANT: Return ONLY a valid JSON object with top-level keys "
+                '"title", "objective", "visual_metaphor", "renderer", "archetype", '
+                '"visual_payload", "persistent_elements", and a non-empty "beats" array.'
+            ),
+            system_prompt=DIRECTOR_SYSTEM_PROMPT,
+            temperature=0.2,
+        )
     persistent = [
         PersistentElement(**pe)
         for pe in data.get("persistent_elements", [])
@@ -255,11 +274,23 @@ async def direct_scene(
     inferred_arch, inferred_payload = _infer_remotion_archetype(script)
     degraded_reason: str | None = None
     if not data.get("archetype") and renderer == "remotion":
-        degraded_reason = "Director omitted archetype; used topic-grounded fallback"
+        degraded_reason = "Director omitted archetype; routed to custom_svg bespoke scene"
     elif renderer == "remotion" and not data.get("visual_payload") and data.get("archetype") not in ("custom_svg",):
         degraded_reason = "Director omitted visual_payload; used topic-grounded fallback"
 
-    archetype = data.get("archetype") or (inferred_arch if renderer == "remotion" else None)
+    archetype = data.get("archetype") or ("custom_svg" if renderer == "remotion" else None)
+    valid_archetypes = {
+        "custom_svg",
+        "data_story",
+        "animated_flowchart",
+        "token_matrix_sim",
+        "comparison_split",
+        "formula_substitution",
+        "editorial_quote",
+    }
+    if renderer == "remotion" and archetype not in valid_archetypes:
+        degraded_reason = f"Unknown archetype {archetype!r}; routed to custom_svg bespoke scene"
+        archetype = "custom_svg"
     if renderer == "remotion" and archetype == prev_archetype and archetype not in ("custom_svg", "animated_flowchart"):
         cycle = ["animated_flowchart", "comparison_split", "editorial_quote", "formula_substitution"]
         archetype = next((a for a in cycle if a != prev_archetype), "animated_flowchart")
@@ -278,10 +309,22 @@ async def direct_scene(
                     rough_visual_idea=script.rough_visual_idea,
                 )
             )
-    visual_payload = data.get("visual_payload") or (inferred_payload if renderer == "remotion" else {})
+    raw_vp = data.get("visual_payload")
+    if isinstance(raw_vp, list):
+        raw_vp = {"items": raw_vp}
+    elif not isinstance(raw_vp, dict):
+        raw_vp = None
+    visual_payload = raw_vp or (inferred_payload if renderer == "remotion" else {})
     title = str(data.get("title") or script.title)
     if title.lower().startswith("part ") and len(title) <= 8:
         title = inferred_payload.get("subtitle", script.title)
+
+    t_in = data.get("transition_in", "fade")
+    if t_in not in ("cut", "camera_zoom", "morph", "fade"):
+        t_in = "fade"
+    t_out = data.get("transition_out", "fade")
+    if t_out not in ("cut", "camera_zoom", "morph", "fade"):
+        t_out = "morph"
 
     return SceneSpec(
         scene_id=script.scene_id,
@@ -291,8 +334,8 @@ async def direct_scene(
         renderer=renderer,
         archetype=archetype,
         visual_payload=visual_payload,
-        transition_in=data.get("transition_in", "fade"),
-        transition_out=data.get("transition_out", "fade"),
+        transition_in=t_in,
+        transition_out=t_out,
         persistent_elements=persistent,
         duration_frames=total_frames,
         fps=timing_track.fps,

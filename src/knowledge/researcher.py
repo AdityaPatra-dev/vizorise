@@ -20,6 +20,15 @@ def extract_json_object(raw: str) -> dict:
     """Extract the largest valid JSON object from an LLM response."""
     import ast
 
+    stripped = raw.strip()
+    if stripped.startswith("{") and stripped.endswith("}"):
+        try:
+            direct = json.loads(stripped)
+            if isinstance(direct, dict):
+                return direct
+        except json.JSONDecodeError:
+            pass
+
     candidates: list[str] = []
     for fence in re.findall(r"```(?:json)?\s*([\s\S]*?)```", raw):
         candidates.append(fence.strip())
@@ -34,7 +43,9 @@ def extract_json_object(raw: str) -> dict:
             if ch != "{":
                 continue
             snippet = text[idx:]
-            for attempt_str in (snippet, re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", snippet)):
+            fixed_tex = re.sub(r'\\([tfnr])(?=[a-zA-Z])', r'\\\\\1', snippet)
+            fixed_tex = re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", fixed_tex)
+            for attempt_str in (snippet, fixed_tex):
                 try:
                     obj, _ = decoder.raw_decode(attempt_str)
                     if isinstance(obj, dict):
@@ -98,7 +109,7 @@ async def ask_json(
     )
     repaired = await simple_prompt(
         prompt=repair_prompt,
-        system_prompt=system_prompt,
+        system_prompt="You are a strict JSON formatter. Return ONLY a single valid JSON object.",
         temperature=0.1,
     )
     return extract_json_object(repaired)
@@ -161,6 +172,12 @@ async def research_topic(
         system_prompt=RESEARCH_SYSTEM_PROMPT,
         temperature=0.3,
     )
+    if not data.get("claims"):
+        data = await ask_json(
+            prompt=f"{prompt}\n\nIMPORTANT: Top-level JSON MUST include a non-empty \"claims\" array.",
+            system_prompt=RESEARCH_SYSTEM_PROMPT,
+            temperature=0.2,
+        )
     claims = [
         VerifiedClaim(**c) if isinstance(c, dict) else VerifiedClaim(statement=str(c))
         for c in data.get("claims", [])

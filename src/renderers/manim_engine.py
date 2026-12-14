@@ -74,7 +74,7 @@ RULES:
 4. NEVER place text labels at hardcoded coordinates over shapes! Always position labels relative to their target using `self.place_label(target, "...")` or `.next_to(target, DOWN, buff=0.32)` with `buff >= 0.45` between sibling groups.
 5. Keep `persistent_elements` alive across beats—transform them in place instead of clearing and redrawing.
 6. Keep all mobjects within safe bounds (`self.fit_safe(group)`), and never put paragraphs of text on screen.
-7. Match total animation + `self.wait(...)` duration to `target_duration_sec` based on the beat timings.
+7. NEVER freeze the screen with a long `self.wait(...)`! Spread animations (`Create`, `Transform`, `ValueTracker` dot/tangent sweeps, `Indicate`) across the entire `target_duration_sec` so no wait exceeds ~1.5s.
 8. Use the provided color constants: `BG_COLOR`, `TEXT_PRIMARY`, `TEXT_MUTED`, `ACCENT_AMBER`, `COLOR_Q`, `COLOR_K`, `COLOR_V`.
 9. Return ONLY valid Python code for `class GeneratedScene(VizoriseScene):` (no markdown fences)."""
 
@@ -165,12 +165,22 @@ def _offline_manim_code(spec: SceneSpec) -> str:
     return f'''class GeneratedScene(VizoriseScene):
     def construct(self):
         self.setup_canvas("{spec.title}")
-        axes = Axes(x_range=[0, 6, 1], y_range=[0, 10, 2], x_length=8, y_length=4.5, axis_config={{"color": TEXT_MUTED}})
-        curve = axes.plot(lambda x: 0.25 * x**2, color=ACCENT_AMBER, stroke_width=4)
-        label = Text("{spec.visual_metaphor[:46]}", font_size=24, color=TEXT_PRIMARY).to_edge(DOWN, buff=0.5)
+        axes = Axes(x_range=[-3, 3, 1], y_range=[0, 10, 2], x_length=8.5, y_length=4.6, axis_config={{"color": TEXT_MUTED}})
+        curve = axes.plot(lambda x: x**2, x_range=[-2.8, 2.8], color=COLOR_Q, stroke_width=4)
+        t = ValueTracker(-2.5)
+        dot = always_redraw(lambda: Dot(axes.c2p(t.get_value(), t.get_value()**2), color=ACCENT_AMBER, radius=0.11))
+        tangent = always_redraw(lambda: axes.plot(
+            lambda x: 2 * t.get_value() * (x - t.get_value()) + t.get_value()**2,
+            x_range=[t.get_value() - 1.1, t.get_value() + 1.1],
+            color=ACCENT_AMBER,
+            stroke_width=3,
+        ))
+        label = Text("{spec.visual_metaphor[:48]}", font_size=22, color=TEXT_PRIMARY).to_edge(DOWN, buff=0.45)
         self.play(Create(axes), run_time=1.0)
-        self.play(Create(curve), FadeIn(label), run_time=1.5)
-        self.wait({max(0.5, dur_sec - 2.5):.2f})
+        self.play(Create(curve), FadeIn(label), run_time=1.4)
+        self.add(dot, tangent)
+        self.play(t.animate.set_value(0.0), run_time={max(2.0, dur_sec - 3.2):.2f}, rate_func=smooth)
+        self.wait(0.8)
 '''
 
 
