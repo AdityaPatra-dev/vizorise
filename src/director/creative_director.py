@@ -42,7 +42,7 @@ Given a SceneScript and its exact indexed TTS words, design a SceneSpec with:
 7. `persistent_elements`: visual objects with stable `element_id`s that persist and transform across beats (and across consecutive scenes when `previous_scene_elements` are provided).
 8. `beats`: 5-7 tight, lively micro-beats (roughly 2-3 seconds each) anchored to exact `word_index_start` and `word_index_end` from the provided word list so visuals continuously react to narration.
 
-CRITICAL: Output ONLY the short SceneSpec JSON brief below. Do NOT write React/TSX/Python code here (TSX is generated in the next stage); for "custom_svg", keep `visual_payload` as `{}` or short metadata.
+CRITICAL: Output ONLY the single SceneSpec JSON object matching the schema below. Do NOT output package.json, file trees, or React/TSX/Python code (code is generated in the next stage); for "custom_svg", keep `visual_payload` as `{}` or short metadata.
 
 Return ONLY valid JSON:
 {
@@ -172,24 +172,32 @@ def _resolve_beat_frames(
     resolved: list[AnimationBeat] = []
     n_beats = len(raw_beats)
     even_span = max(2, total_frames // max(1, n_beats))
+    first_hogs_all = (
+        n_beats >= 2
+        and int(raw_beats[0].get("word_index_start", 0)) == 0
+        and int(raw_beats[0].get("word_index_end", total_words - 1)) >= max(1, int(total_words * 0.65))
+    )
     for idx, rb in enumerate(raw_beats):
         w_start = max(0, min(total_words - 1, int(rb.get("word_index_start", 0))))
         w_end = max(w_start, min(total_words - 1, int(rb.get("word_index_end", total_words - 1))))
 
-        s_frame = track.words[w_start].start_frame or 0
-        e_frame = track.words[w_end].end_frame or (s_frame + even_span - 1)
-        if idx == 0:
-            s_frame = 0
-        if resolved and s_frame <= resolved[-1].end_frame:
-            # Redistribute evenly if LLM beat word ranges overlap or pack at the end
-            s_frame = resolved[-1].end_frame + 1
-            remaining = max(1, n_beats - idx)
-            e_frame = s_frame + max(1, (total_frames - s_frame) // remaining) - 1
-        if idx == n_beats - 1:
-            e_frame = total_frames - 1
+        if first_hogs_all:
+            s_frame = idx * even_span
+            e_frame = (total_frames - 1) if idx == n_beats - 1 else min(total_frames - 2, (idx + 1) * even_span - 1)
         else:
-            max_end = total_frames - 1 - (n_beats - 1 - idx) * 2
-            e_frame = max(s_frame + 1, min(max_end, e_frame))
+            s_frame = track.words[w_start].start_frame or 0
+            e_frame = track.words[w_end].end_frame or (s_frame + even_span - 1)
+            if idx == 0:
+                s_frame = 0
+            if resolved and s_frame <= resolved[-1].end_frame:
+                s_frame = resolved[-1].end_frame + 1
+                remaining = max(1, n_beats - idx)
+                e_frame = s_frame + max(1, (total_frames - s_frame) // remaining) - 1
+            if idx == n_beats - 1:
+                e_frame = total_frames - 1
+            else:
+                max_end = total_frames - 1 - (n_beats - 1 - idx) * 2
+                e_frame = max(s_frame + 1, min(max_end, e_frame))
 
         resolved.append(
             AnimationBeat(
