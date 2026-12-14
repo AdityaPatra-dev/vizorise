@@ -298,3 +298,48 @@ Before building multi-chapter courses or a GUI, prove the end-to-end quality on 
   2. Consistent `#1e1e1e` / `#f59e0b` editorial design across both Manim and Remotion scenes.
   3. At least one smooth camera zoom or matrix-to-formula morph synced to spoken trigger words.
   4. Single-scene re-roll works (editing Beat 2 in `SceneSpec` re-renders only that scene without re-running TTS or other scenes).
+
+---
+
+## 8. Observed Runtime Gaps & Remediation Plan (Post-Vertical-Slice Audit)
+
+Inspecting the live rendered keyframes in `output/how-rate-limiting-works-in-apis/scenes/` (`scene_01`–`scene_03`) revealed why the pipeline still reused identical frames and under-utilized `EditorialKit`'s multi-object dynamic capabilities:
+
+### A. Root Causes Observed
+1. **Silent Fallback Contamination**:
+   - In the initial `How Rate Limiting Works in APIs` run, `research_topic()` received malformed JSON from the local proxy (`0 claims`), and `CreativeDirector`'s `_infer_remotion_archetype()` defaulted to hardcoded KV-cache payloads (`TokenMatrixSim`: *"The cat sat on the mat because it"*, `O(N²) Recompute`).
+   - As a result, `scene_01` and `scene_03` rendered the **exact same KV-cache matrix frame** on an unrelated topic.
+2. **Level 3 `custom_svg` Dependency Without a Level 2 Dynamic Flowchart Archetype**:
+   - Multi-object dynamic scenes (`CodeWindow`, `AnimatedWire` packets, `DatabaseCylinder`, `RingGauge`, `DataTableCard`, `StepperPills`) currently only trigger when Level 3 `custom_svg` LLM TSX codegen succeeds and passes `tsc`.
+   - Whenever `custom_svg` is skipped, times out, or falls back to `VizoriseScene`, `EditorialScenes.tsx` drops back to the 4 basic archetypes (`TokenMatrixSim`, `FormulaSubstitution`, `ComparisonSplit`, `EditorialQuote`) instead of a data-driven animated flowchart.
+3. **Isolated Per-Scene MP4s vs. Continuous `VizoriseVideo`**:
+   - Rendering each `SceneSpec` as an isolated MP4 and joining with FFmpeg `xfade` prevents persistent elements (`CodeWindow`, `DatabaseCylinder`, `RingGauge`) from staying anchored and mutating smoothly across consecutive scenes.
+4. **No Frame-Diversity / Beat-Delta QA**:
+   - `scene_qa.py` checks duration, A/V sync, and element IDs, but does not flag when `keyframe_01.png` and `keyframe_02.png` (or two different scenes like `scene_01` and `scene_03`) are visually identical.
+
+### B. How We Handle It (Next Implementation Steps)
+1. **Add a Data-Driven Level 2 `AnimatedFlowchart` Archetype (`EditorialScenes.tsx`)**:
+   - Drive `CodeWindow`, `AnimatedWire` (`repeatFrames`), `LoadBalancerNode`, `ServerRack`, `DatabaseCylinder`, `RingGauge`, `DataTableCard`, and `StepperPills` directly from structured JSON in `SceneSpec.visual_payload` (`nodes`, `wires`, `code_lines`, `metrics`, `table`).
+   - This guarantees multi-object concurrent animation on **every** system/architecture scene without depending on brittle per-scene TSX codegen.
+2. **Strict Topic-Accurate Fallbacks (Zero Hardcoded Topic Leakage)**:
+   - Never fall back to KV-cache strings for non-KV topics; populate fallback `visual_payload`s from `script.title`, `script.narration_script`, and `kb.claims`, and log an explicit warning whenever `custom_svg` falls back.
+3. **Render Consecutive Remotion Scenes via `VizoriseVideo` (`TransitionSeries`)**:
+   - Pass adjacent Remotion `SceneSpec`s into the `VizoriseVideo` composition (`@remotion/transitions` `slide` / `wipe` + `springTiming`) so multi-scene chapters share a continuous stage, using FFmpeg `concat_videos` only across Manim↔Remotion boundaries.
+4. **Add Keyframe-Delta & Cross-Scene Uniqueness Checks (`scene_qa.py`)**:
+   - Compare `keyframe_01.png` vs. `keyframe_02.png` (and adjacent scenes' keyframes) to fail QA automatically if a scene is visually frozen or duplicates an earlier scene's layout.
+
+### C. Why Progressive Narration-Driven Environment Population Fails Today
+Even with rich components (`CodeWindow`, `AnimatedWire`, `DatabaseCylinder`, `RingGauge`), the screen still fails to **progressively build an organized world as the narrator speaks** for 4 structural reasons:
+
+1. **`EditorialScenes.tsx` Ignores `active_elements` & `element_states`:**
+   - `CreativeDirector` outputs `active_elements` and `element_states` per `AnimationBeat`, **but `EditorialScenes.tsx` only reads `beats[1].start_frame`**—so elements either appear all at once on frame 0 or never react when the narrator names them.
+2. **Manual Pixel Coordinates (`left: X, top: Y`) Instead of a Slot/Zone Layout Engine:**
+   - Asking an LLM to output raw absolute coordinates in `custom_svg` causes overlaps, clipped labels, and unbalanced empty zones.
+   - **Fix:** Replace raw absolute positioning with a **declarative Stage Zone Grid** (`left_rail` = code/metrics, `center_pipeline` = 3-column node graph with auto-computed `(x, y)` Bezier wire anchors, `right_rail` = store/table/gauges, `bottom_bar` = shared store/annotations). The LLM only specifies *which zone/slot* an item belongs to and *which beat* mounts or highlights it; React computes clean non-overlapping coordinates and wire paths deterministically.
+3. **Narration and Visual Entities Are Planned Separately:**
+   - Currently `Scriptwriter` writes prose first and `CreativeDirector` guesses visuals afterward.
+   - **Fix:** Have `Scriptwriter` emit `(spoken_clause, stage_action)` pairs (e.g., `"When 100,000 users hit the API" -> mount("users_crowd")`, `"a load balancer splits traffic" -> mount("lb_node") + connect("users_crowd", "lb_node")`) so every spoken concept maps 1:1 to a `PersistentElement` appearing or mutating at that exact word index.
+4. **No `mount_at_beat` Lifecycle on Stage Elements:**
+   - **Fix:** Give every `PersistentElement` a `mount_beat` and `wire_from` / `wire_to` bindings. At `frame < mount_start_frame`, the element stays hidden (preserving layout slot or springing in cleanly), then **evolves** (`idle` → `active` → `overloaded` → `cached`) as subsequent beats fire.
+
+
