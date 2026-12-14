@@ -76,6 +76,7 @@ class TopicKnowledgeBase(BaseModel):
     equations: list[str] = Field(default_factory=list)
     misconceptions: list[str] = Field(default_factory=list)
     examples: list[str] = Field(default_factory=list)
+    running_example: str = ""
 
 
 class SceneScript(BaseModel):

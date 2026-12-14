@@ -18,15 +18,14 @@ from src.llm.client import get_config
 SCRIPT_SYSTEM_PROMPT = """You are an elite technical video scriptwriter (like 3Blue1Brown or ZacharyLLM).
 Write a deeply explained, punchy, visual-first narration script split into sequential macro-scenes (~15-35s each) totaling roughly the target duration.
 
-CRITICAL RULES:
-1. RUNNING EXAMPLE CONTINUITY: Anchor the explanation in ONE concrete, evolving running example (e.g., a specific app, request flow, equation, or system) that persists and mutates across scenes rather than inventing disconnected examples.
-2. VISUAL-FIRST NARRATION: Every sentence MUST correspond to a concrete visual change on screen (a packet moving along a wire, a line highlighting in pseudocode, a metric gauge spiking, a matrix growing, a formula substituting numbers)—never write essay-like filler.
-3. ADAPTIVE PACING: Insert `[pause:1.5s]` or `[pause:2.5s]` markers right after a complex equation, plot reveal, or simulation completes so the viewer has time to absorb the visual.
-4. Keep spoken narration natural, crisp, and ~130-150 words per minute.
+CRITICAL RULES (ZacharyLLM Educational Style):
+1. STORY-FIRST ARC: Structure scenes as: (a) Relatable problem in one concrete scenario (`running_example` from KnowledgeBase when applicable), (b) Naive/baseline attempt and why it fails visually, (c) Core mechanism with plain-English intuition behind any math/code, (d) Side-by-side comparison or tradeoff on the same scenario.
+2. CONCRETE CLAUSES + VISUAL CUES: Every sentence MUST correspond to a visible change on screen (a scatter line rotating, error boxes shrinking, a packet moving, a code line highlighting, a metric counting down). Emit `visual_cues` listing each visual event in order.
+3. ADAPTIVE PACING: Use crisp, natural spoken narration (~130-150 wpm). Only insert `[pause:1.5s]` or `[pause:2.5s]` right after a complex equation or plot completes—never mid-sentence.
 4. Choose `preferred_renderer` per scene:
-   - "remotion" for bespoke animated flowcharts (`custom_svg`), pseudocode walkthroughs, token/comparison grids, live formula substitutions, and editorial layouts.
-   - "manim" for mathematical plots, geometry, continuous transformations, vector fields, or step-by-step equation derivations.
-4. Return ONLY valid JSON:
+   - "remotion" for `data_story` (scatter plots, error boxes, KaTeX math, bar series), `animated_flowchart` (system flows, pseudocode), `comparison_split`, `formula_substitution`, and `custom_svg`.
+   - "manim" for continuous geometry, vector projections, calculus curves, or 3D-like transformations.
+5. Return ONLY valid JSON:
 {
   "scenes": [
     {
@@ -35,6 +34,7 @@ CRITICAL RULES:
       "title": "...",
       "narration_script": "...",
       "rough_visual_idea": "...",
+      "visual_cues": ["mount baseline plot", "rotate fitted line", "grow error bars"],
       "preferred_renderer": "remotion"
     }
   ]
@@ -84,6 +84,7 @@ async def write_scene_scripts(
                 narration_script=narration,
                 rough_visual_idea=str(item.get("rough_visual_idea", "")).strip(),
                 preferred_renderer=item.get("preferred_renderer"),
+                visual_cues=[str(c) for c in (item.get("visual_cues") or [])],
             )
         )
     if not scripts:

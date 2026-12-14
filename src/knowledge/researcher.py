@@ -113,7 +113,8 @@ Return ONLY valid JSON matching this schema:
   "analogies": ["..."],
   "equations": ["..."],
   "misconceptions": ["..."],
-  "examples": ["..."]
+  "examples": ["..."],
+  "running_example": "One concrete persistent scenario & dataset (e.g., 200 delivery orders across a city, or 10k API requests) reused across all scenes when appropriate."
 }
 Keep claims concise, accurate, and grounded in the provided source when one is given."""
 
@@ -175,6 +176,7 @@ async def research_topic(
         equations=_to_str_list(data.get("equations", [])),
         misconceptions=_to_str_list(data.get("misconceptions", [])),
         examples=_to_str_list(data.get("examples", [])),
+        running_example=str(data.get("running_example", "")),
     )
 
 

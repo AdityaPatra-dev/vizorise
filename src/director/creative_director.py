@@ -31,13 +31,14 @@ Given a SceneScript and its exact indexed TTS words, design a SceneSpec with:
 3. `visual_metaphor`: the concrete visual story (NEVER default to generic square-box flowcharts!).
 4. `renderer`: "manim" (math, geometry, Q/K/V vector projections, physics, equations) or "remotion" (kinetic typography, matrices, comparisons, formula substitutions, quote cards).
 5. `archetype` (when renderer is "remotion"): pick the BEST fit and NEVER repeat the same archetype back-to-back:
-   - "animated_flowchart": Level 2 data-driven system diagram with semantic layout_mode ("pipeline" | "split_stage"), nodes, animated wires/packets, optional CodeWindow, DatabaseCylinder, RingGauge, and DataTableCard, progressively mounted via `active_elements` and `element_states`
-   - "custom_svg": bespoke AI-authored inline SVG + lucide-react illustration (reserve for unusual bespoke metaphors not covered by Level 2)
-   - "token_matrix_sim": causal token-by-token grid + bottom progress scrubber
-   - "comparison_split": side-by-side Before vs After comparison cards with live metrics
-   - "formula_substitution": symbolic equation + live plugged-in numbers + optimization pills
-   - "editorial_quote": highlighted takeaway / paper-style quote card + kinetic emphasis
-6. `visual_payload`: scene-specific structured data for that archetype (e.g., `subtitle`, `headline`, `highlight_word`, `left_card`, `right_card`, `formula_sym`, `formula_num`, `tags`, `quote_text`, `quote_source`).
+   - "data_story": Multi-panel synchronized data & math story (`ScatterPlot` baseline vs smoothly rotating fitted line + resizing squared-error boxes, KaTeX `AnnotatedFormula` with plain-English sub-labels, and `BarSeries`). Ideal for ML, statistics, loss, optimization, and quantitative tradeoffs.
+   - "animated_flowchart": Level 2 data-driven system diagram with semantic layout_mode ("pipeline" | "split_stage"), nodes, animated wires/packets, optional CodeWindow, DatabaseCylinder, RingGauge, and DataTableCard, progressively mounted via `active_elements` and `element_states`.
+   - "custom_svg": bespoke AI-authored inline SVG + lucide-react illustration (reserve for unusual bespoke metaphors not covered by Level 2).
+   - "token_matrix_sim": causal token-by-token grid + bottom progress scrubber.
+   - "comparison_split": side-by-side Before vs After comparison cards with live metrics.
+   - "formula_substitution": symbolic equation + live plugged-in numbers + optimization pills.
+   - "editorial_quote": highlighted takeaway / paper-style quote card + kinetic emphasis.
+6. `visual_payload`: scene-specific structured data for that archetype (e.g., for `data_story`: `subtitle`, `points`, `baseline_line`, `fitted_line`, `baseline_callout`, `latex`, `annotations`, `error_bars`, `bar_threshold`; for `animated_flowchart`: `layout_mode`, `nodes`, `wires`, `code_lines`, `metrics`, `table`, `store`).
 7. `persistent_elements`: visual objects with stable `element_id`s that persist and transform across beats (and across consecutive scenes when `previous_scene_elements` are provided).
 8. `beats`: 5-7 tight, lively micro-beats (roughly 2-3 seconds each) anchored to exact `word_index_start` and `word_index_end` from the provided word list so visuals continuously react to narration.
 
