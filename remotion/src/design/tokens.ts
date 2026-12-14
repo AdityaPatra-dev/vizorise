@@ -8,6 +8,7 @@ export interface VideoStyleTokens {
   semantic_palette: Record<string, string>;
   font_sans: string;
   font_mono: string;
+  font_serif?: string;
 }
 
 export const DEFAULT_STYLE: VideoStyleTokens = {
@@ -23,8 +24,9 @@ export const DEFAULT_STYLE: VideoStyleTokens = {
     v: "#22c55e",
     warn: "#ef4444",
   },
-  font_sans: "Inter, system-ui, -apple-system, sans-serif",
-  font_mono: "JetBrains Mono, ui-monospace, SFMono-Regular, monospace",
+  font_sans: "'Noto Sans', system-ui, sans-serif",
+  font_mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+  font_serif: "'Georgia', 'Noto Serif', 'Liberation Serif', serif",
 };
 
 export interface AnimationBeatProps {

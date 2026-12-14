@@ -1,6 +1,7 @@
 import React from "react";
 import { Composition } from "remotion";
 import { EditorialScene } from "./archetypes/EditorialScenes";
+import { VizoriseVideo, VizoriseVideoProps } from "./archetypes/VizoriseVideo";
 import { ActiveCustomScene } from "./generated/ActiveCustomScene";
 import { DEFAULT_STYLE, VizoriseSceneProps } from "./design/tokens";
 
@@ -64,6 +65,26 @@ export const RemotionRoot: React.FC = () => {
           return {
             durationInFrames: Math.max(30, Number(p.duration_frames) || 240),
             fps: Number(p.fps) || 30,
+          };
+        }}
+      />
+      <Composition
+        id="VizoriseVideo"
+        component={VizoriseVideo as unknown as React.FC<Record<string, unknown>>}
+        durationInFrames={450}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{ scenes: [defaultProps, { ...defaultProps, scene_id: "scene_02", archetype: "comparison_split" }] }}
+        calculateMetadata={({ props }) => {
+          const p = props as unknown as VizoriseVideoProps;
+          const overlap = p.transitionDurationFrames ?? 14;
+          const scenes = p.scenes || [];
+          const total = scenes.reduce((acc, s) => acc + Math.max(30, s.duration_frames || 180), 0);
+          const minusOverlap = Math.max(30, total - Math.max(0, scenes.length - 1) * overlap);
+          return {
+            durationInFrames: minusOverlap,
+            fps: scenes[0]?.fps || 30,
           };
         }}
       />

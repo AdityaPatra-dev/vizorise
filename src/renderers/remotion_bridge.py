@@ -38,19 +38,20 @@ AVAILABLE IMPORTS (use ONLY these):
 - `import { AbsoluteFill, spring, useCurrentFrame, useVideoConfig } from "remotion";`
 - `import { CameraViewport } from "../components/CameraViewport";`
 - `import { DEFAULT_STYLE, VizoriseSceneProps, safeInterpolate } from "../design/tokens";`
-- `import { EditorialSpreadLayout, PersonAtDesk, DeviceMockup, ServerRack, BalanceScale, GaugeMeter } from "../illustrations/EditorialKit";`
+- `import { EditorialBackdrop, EditorialSpreadLayout, ArchitecturalStack, LayerCard, HatchedBar, UnitGrid, LegendPill, FlowConnector, CodeWindow, DataTableCard, DatabaseCylinder, LoadBalancerNode, RingGauge, AnimatedWire, StepperPills, SharedStoreBar, PersonAtDesk, DeviceMockup, ServerRack, BalanceScale, GaugeMeter } from "../illustrations/EditorialKit";`
 - `import { evolvePath } from "@remotion/paths";` (optional, for animating SVG stroke drawing)
 - `import { Circle, Rect, Triangle } from "@remotion/shapes";` (optional)
 - `import { Cpu, Database, Server, Zap, Layers, ArrowRight, CheckCircle2, AlertTriangle, Cloud, HardDrive } from "lucide-react";` (any standard lucide-react icon)
 
 STRICT DESIGN & SAFETY RULES:
 1. Export `export const ActiveCustomScene: React.FC<VizoriseSceneProps> = (props) => { ... };`.
-2. Visual identity: `style = { ...DEFAULT_STYLE, ...(props.style || {}) }`. Background is `style.bg_color` (`#1e1e1e`), cards are `style.surface_color` (`#262626`) with `1px solid ${style.border_color}`, active focus is `style.accent_primary` (`#f59e0b`).
-3. Use `<EditorialSpreadLayout left={...} center={...} right={...} />` for multi-zone storytelling (combining metrics/characters + animated vector `<svg>` mechanism + highlighted quote/callout) filling 75-85% of the 1920x1080 canvas! Use bold typography (headings 32-48px, body/labels 22-30px).
-4. NEVER use raw `interpolate()`—always use `safeInterpolate(frame, startFrame, endFrame, outStart, outEnd)` so frame ranges never crash.
-5. Animate progressively across `props.beats` (`beats[0]`, `beats[1]`, etc.) and wrap the main stage in `<CameraViewport keyframes={...}>`.
-6. NEVER fetch external URLs or images. Everything must be inline SVG, HTML/CSS, or `lucide-react` icons.
-7. Return ONLY valid TypeScript/TSX code (no markdown fences)."""
+2. Wrap the entire scene in `<EditorialBackdrop style={style}>` (full-bleed 1920x1080 canvas with radial depth and dot-grid, NO top navbar and NO bottom footer bar). Place the scene heading/hero number organically inside the composition (e.g. top-left), NOT in a separate boxed header bar.
+3. BORDERLESS ORGANIC CANVAS: Place components directly on the `#1e1e1e` canvas (use `EditorialSpreadLayout` with `bordered={false}` default) connected by curved `<svg>` `<AnimatedWire>` paths with traveling data packets (`packetLabel`, `packetStartFrame`, `packetEndFrame`)! Only put subtle borders around specific logical sub-groups (`CodeWindow`, `DataTableCard`, `ArchitecturalStack`, or cache boxes).
+4. TYPOGRAPHY: Use `style.font_serif` (`Georgia / Noto Serif`) for display headings, hero numbers, and layer labels, paired with `style.font_mono` (`JetBrains Mono`) for technical pills, equations, code lines, and sub-captions.
+5. CONTINUOUS MULTI-STREAM MOTION: Animate multiple dynamics simultaneously across all `props.beats` (`b1..b5+`) — stream packets concurrently along several `<AnimatedWire repeatFrames={50} ... />` paths, highlight active lines in `CodeWindow`, sweep `RingGauge` / `DatabaseCylinder` CPU%, update `StepperPills` + `DataTableCard` rows, and anchor lower corners with `SharedStoreBar` or `UnitGrid` so no region looks static or empty!
+6. NEVER use raw `interpolate()`—always use `safeInterpolate(frame, startFrame, endFrame, outStart, outEnd)` so frame ranges never crash.
+7. Wrap the main stage in `<CameraViewport keyframes={...}>` and NEVER fetch external URLs or images.
+8. Return ONLY valid TypeScript/TSX code (no markdown fences)."""
 
 
 def _strip_tsx_fences(raw: str) -> str:
@@ -206,6 +207,20 @@ async def render_remotion_scene(
     finally:
         if comp_id == "VizoriseCustomScene":
             ACTIVE_CUSTOM_TSX.write_text(DEFAULT_CUSTOM_PLACEHOLDER, encoding="utf-8")
+
+    kf_dir = scene_dir / "keyframes"
+    kf_dir.mkdir(parents=True, exist_ok=True)
+    dur_sec = max(1.0, spec.duration_frames / max(1, spec.fps))
+    for idx, frac in enumerate((0.25, 0.72), start=1):
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-ss", f"{dur_sec * frac:.2f}",
+                "-i", str(raw_mp4), "-frames:v", "1",
+                str(kf_dir / f"keyframe_{idx:02d}.png"),
+            ],
+            capture_output=True,
+            check=False,
+        )
 
     spec_hash_path.write_text(spec_hash, encoding="utf-8")
     return raw_mp4

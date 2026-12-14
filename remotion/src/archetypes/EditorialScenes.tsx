@@ -1,7 +1,71 @@
 import React from "react";
-import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { CameraViewport } from "../components/CameraViewport";
-import { DEFAULT_STYLE, VizoriseSceneProps } from "../design/tokens";
+import { DEFAULT_STYLE, VizoriseSceneProps, safeInterpolate } from "../design/tokens";
+import {
+  AnnotatedFormula,
+  AnimatedWire,
+  BarSeries,
+  CodeWindow,
+  DataTableCard,
+  DatabaseCylinder,
+  EditorialBackdrop,
+  FlowConnector,
+  HatchedBar,
+  LegendPill,
+  LoadBalancerNode,
+  RingGauge,
+  ScatterPlot,
+  ServerRack,
+  SharedStoreBar,
+  StepperPills,
+  UnitGrid,
+} from "../illustrations/EditorialKit";
+
+export interface BeatState {
+  activeBeatIdx: number;
+  currentBeat: VizoriseSceneProps["beats"][number] | undefined;
+  firstSeenBeat: Record<string, number>;
+  currentStates: Record<string, string>;
+  isMounted: (id: string, fallbackBeat?: number) => boolean;
+  mountFrame: (id: string, fallbackBeat?: number) => number;
+}
+
+export function useBeatState(
+  beats: VizoriseSceneProps["beats"],
+  frame: number
+): BeatState {
+  const safeBeats = beats || [];
+  const found = safeBeats.findIndex((b) => frame >= b.start_frame && frame <= b.end_frame);
+  const activeBeatIdx = found >= 0 ? found : frame > (safeBeats[safeBeats.length - 1]?.end_frame ?? 0) ? Math.max(0, safeBeats.length - 1) : 0;
+  const currentBeat = safeBeats[activeBeatIdx] || safeBeats[0];
+
+  const firstSeenBeat: Record<string, number> = {};
+  const currentStates: Record<string, string> = {};
+  safeBeats.forEach((b, idx) => {
+    if (idx <= activeBeatIdx) {
+      (b.active_elements || []).forEach((id) => {
+        if (firstSeenBeat[id] === undefined) firstSeenBeat[id] = idx;
+      });
+      Object.entries(b.element_states || {}).forEach(([k, v]) => {
+        currentStates[k] = v;
+      });
+    }
+  });
+
+  const mountFrame = (id: string, fallbackBeat = 0): number => {
+    const bIdx = firstSeenBeat[id] !== undefined ? firstSeenBeat[id] : fallbackBeat;
+    const clamped = Math.min(Math.max(0, bIdx), Math.max(0, safeBeats.length - 1));
+    return safeBeats[clamped]?.start_frame ?? 0;
+  };
+
+  const isMounted = (id: string, fallbackBeat = 0): boolean => {
+    if (firstSeenBeat[id] !== undefined) return true;
+    return frame >= mountFrame(id, fallbackBeat);
+  };
+
+  return { activeBeatIdx, currentBeat, firstSeenBeat, currentStates, isMounted, mountFrame };
+}
 
 const KineticHeadline: React.FC<{
   text: string;
@@ -16,33 +80,51 @@ const KineticHeadline: React.FC<{
   return (
     <div
       style={{
-        fontFamily: style.font_sans,
-        fontSize: 82,
-        fontWeight: 700,
-        letterSpacing: "-0.03em",
-        color: style.text_primary,
-        opacity: interpolate(enter, [0, 1], [0, 1]),
-        transform: `translateY(${interpolate(enter, [0, 1], [28, 0])}px)`,
-        textAlign: "center",
-        maxWidth: 1520,
-        lineHeight: 1.18,
+        width: 1740,
+        padding: "54px 64px",
+        borderRadius: 20,
+        border: `1.5px dashed ${style.border_color}`,
+        backgroundColor: "rgba(38, 38, 38, 0.48)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 32,
       }}
     >
-      {words.map((w, i) => {
-        const isHit = highlightWord && w.toLowerCase().includes(highlightWord.toLowerCase());
-        return (
-          <span
-            key={i}
-            style={{
-              color: isHit ? style.accent_primary : style.text_primary,
-              marginRight: 22,
-              display: "inline-block",
-            }}
-          >
-            {w}
-          </span>
-        );
-      })}
+      <LegendPill label="Core Insight" color={style.accent_primary} active />
+      <div
+        style={{
+          fontFamily: style.font_serif || "Georgia, serif",
+          fontSize: 84,
+          fontWeight: 700,
+          letterSpacing: "-0.02em",
+          color: style.text_primary,
+          opacity: interpolate(enter, [0, 1], [0, 1]),
+          transform: `translateY(${interpolate(enter, [0, 1], [28, 0])}px)`,
+          textAlign: "center",
+          maxWidth: 1540,
+          lineHeight: 1.18,
+        }}
+      >
+        {words.map((w, i) => {
+          const isHit = highlightWord && w.toLowerCase().includes(highlightWord.toLowerCase());
+          return (
+            <span
+              key={i}
+              style={{
+                color: isHit ? style.accent_primary : style.text_primary,
+                marginRight: 22,
+                display: "inline-block",
+              }}
+            >
+              {w}
+            </span>
+          );
+        })}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 24, opacity: 0.9 }}>
+        <UnitGrid total={24} active={18} columns={24} color={style.accent_primary} size={16} />
+      </div>
     </div>
   );
 };
@@ -193,8 +275,11 @@ const FormulaSubstitution: React.FC<{
 }> = ({ style, payload, beats }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const b1 = beats[1]?.start_frame ?? 90;
-  const b2 = beats[2]?.start_frame ?? 180;
+  const bs = useBeatState(beats, frame);
+  const b1 = bs.mountFrame("formula_num", 1);
+  const b2 = bs.mountFrame("formula_tags", 2);
+  const showNum = bs.isMounted("formula_num", 1);
+  const showTags = bs.isMounted("formula_tags", 2);
 
   const numReveal = spring({ frame: Math.max(0, frame - b1), fps, config: { damping: 18 } });
   const tagsReveal = spring({ frame: Math.max(0, frame - b2), fps, config: { damping: 18 } });
@@ -206,85 +291,145 @@ const FormulaSubstitution: React.FC<{
   ];
 
   return (
-    <div style={{ width: 1560, display: "flex", flexDirection: "column", gap: 40 }}>
-      <div
-        style={{
-          fontFamily: style.font_mono,
-          fontSize: 28,
-          color: style.text_muted,
-          textTransform: "uppercase",
-          letterSpacing: "0.06em",
-        }}
-      >
-        {payload.subtitle || "Memory Tradeoff · 7B Model (FP16)"}
-      </div>
-
-      {/* Symbolic equation card */}
-      <div
-        style={{
-          padding: "44px 56px",
-          borderRadius: 16,
-          backgroundColor: style.surface_color,
-          border: `1px solid ${style.border_color}`,
-          display: "flex",
-          flexDirection: "column",
-          gap: 28,
-        }}
-      >
-        <div style={{ fontFamily: style.font_mono, fontSize: 44, color: style.text_primary }}>
-          {payload.formula_sym || "KV Memory = 2 × L × H_kv × d_h × seq_len × bytes"}
-        </div>
-
+    <div
+      style={{
+        width: 1800,
+        display: "grid",
+        gridTemplateColumns: "1.45fr auto 0.85fr",
+        gap: 28,
+        alignItems: "center",
+      }}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 26 }}>
         <div
           style={{
-            height: 2,
-            backgroundColor: style.border_color,
-            width: "100%",
+            fontFamily: style.font_serif || "Georgia, serif",
+            fontSize: 52,
+            fontWeight: 700,
+            color: style.text_primary,
+            letterSpacing: "-0.015em",
+            lineHeight: 1.15,
           }}
-        />
-
+        >
+          {payload.title || "KV Cache Memory Footprint"}
+        </div>
         <div
           style={{
             fontFamily: style.font_mono,
-            fontSize: 48,
-            fontWeight: 700,
-            color: style.accent_primary,
-            opacity: frame >= b1 ? interpolate(numReveal, [0, 1], [0, 1]) : 0.15,
-            transform: `translateY(${frame >= b1 ? interpolate(numReveal, [0, 1], [16, 0]) : 0}px)`,
+            fontSize: 22,
+            color: style.text_muted,
+            textTransform: "uppercase",
+            letterSpacing: "0.06em",
           }}
         >
-          {payload.formula_num || "2 × 32 × 32 × 128 × 4096 × 2B ≈ 2.1 GB (1.3 GB w/ GQA)"}
+          {payload.subtitle || "Memory Tradeoff · 7B Model (FP16)"}
+        </div>
+
+        {/* Symbolic equation card */}
+        <div
+          style={{
+            padding: "36px 44px",
+            borderRadius: 16,
+            backgroundColor: style.surface_color,
+            border: `1.5px solid ${style.border_color}`,
+            display: "flex",
+            flexDirection: "column",
+            gap: 24,
+          }}
+        >
+          <div style={{ fontFamily: style.font_mono, fontSize: 38, color: style.text_primary }}>
+            {payload.formula_sym || "KV Memory = 2 × L × H_kv × d_h × seq_len × bytes"}
+          </div>
+
+          <div
+            style={{
+              height: 2,
+              backgroundColor: style.border_color,
+              width: "100%",
+            }}
+          />
+
+          <div
+            style={{
+              fontFamily: style.font_mono,
+              fontSize: 40,
+              fontWeight: 700,
+              color: style.accent_primary,
+              opacity: frame >= b1 ? interpolate(numReveal, [0, 1], [0, 1]) : 0.15,
+              transform: `translateY(${frame >= b1 ? interpolate(numReveal, [0, 1], [16, 0]) : 0}px)`,
+            }}
+          >
+            {payload.formula_num || "2 × 32 × 32 × 128 × 4096 × 2B ≈ 2.1 GB (1.3 GB w/ GQA)"}
+          </div>
+        </div>
+
+        {/* Optimization technique pills */}
+        <div
+          style={{
+            display: "flex",
+            gap: 18,
+            opacity: frame >= b2 ? interpolate(tagsReveal, [0, 1], [0, 1]) : 0.15,
+            transform: `translateY(${frame >= b2 ? interpolate(tagsReveal, [0, 1], [18, 0]) : 0}px)`,
+          }}
+        >
+          {tags.map((t, i) => (
+            <div
+              key={i}
+              style={{
+                flex: 1,
+                padding: "22px 24px",
+                borderRadius: 14,
+                backgroundColor: style.surface_color,
+                border: `1.5px solid ${i === 2 ? style.accent_primary : style.border_color}`,
+                fontFamily: style.font_sans,
+                fontSize: 24,
+                fontWeight: 600,
+                color: i === 2 ? style.accent_primary : style.text_primary,
+                textAlign: "center",
+              }}
+            >
+              {t}
+            </div>
+          ))}
         </div>
       </div>
 
-      {/* Optimization technique pills */}
+      <FlowConnector label="footprint" color={style.accent_primary} width={96} />
+
       <div
         style={{
+          padding: "28px 30px",
+          borderRadius: 18,
+          border: `1.5px dashed ${style.accent_primary}`,
+          backgroundColor: "rgba(24, 24, 24, 0.78)",
           display: "flex",
-          gap: 24,
-          opacity: frame >= b2 ? interpolate(tagsReveal, [0, 1], [0, 1]) : 0.15,
-          transform: `translateY(${frame >= b2 ? interpolate(tagsReveal, [0, 1], [18, 0]) : 0}px)`,
+          flexDirection: "column",
+          gap: 22,
         }}
       >
-        {tags.map((t, i) => (
-          <div
-            key={i}
-            style={{
-              flex: 1,
-              padding: "28px 32px",
-              borderRadius: 14,
-              backgroundColor: style.surface_color,
-              border: `1px solid ${i === 2 ? style.accent_primary : style.border_color}`,
-              fontFamily: style.font_sans,
-              fontSize: 30,
-              fontWeight: 600,
-              color: i === 2 ? style.accent_primary : style.text_primary,
-              textAlign: "center",
-            }}
-          >
-            {t}
-          </div>
-        ))}
+        <LegendPill label="HBM Budget" color={style.accent_primary} active />
+        <HatchedBar
+          label="Full KV (MHA)"
+          valueLabel="2.1 GB"
+          subCaption="4096 ctx · FP16"
+          fillRatio={0.88}
+          color={style.semantic_palette.k || "#a855f7"}
+          maxWidth={360}
+        />
+        <HatchedBar
+          label="Grouped Query (GQA)"
+          valueLabel="1.3 GB"
+          subCaption="8 KV heads · -38%"
+          fillRatio={0.54}
+          color={style.semantic_palette.v || "#22c55e"}
+          maxWidth={360}
+        />
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <span style={{ fontFamily: style.font_mono, fontSize: 16, color: style.text_muted }}>
+            ACTIVE CACHE PAGES
+          </span>
+          <UnitGrid total={36} active={frame >= b1 ? 26 : 10} columns={12} color={style.accent_primary} size={18} />
+        </div>
       </div>
     </div>
   );
@@ -297,8 +442,9 @@ const ComparisonSplit: React.FC<{
 }> = ({ style, payload, beats }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const b1 = beats[1]?.start_frame ?? 80;
-  const b2 = beats[2]?.start_frame ?? 160;
+  const bs = useBeatState(beats, frame);
+  const b1 = bs.mountFrame("right_card", 1);
+  const b2 = bs.mountFrame("highlight_note", 2);
 
   const rightEnter = spring({ frame: Math.max(0, frame - b1), fps, config: { damping: 16 } });
   const noteEnter = spring({ frame: Math.max(0, frame - b2), fps, config: { damping: 16 } });
@@ -354,7 +500,7 @@ const ComparisonSplit: React.FC<{
           >
             {left.badge}
           </span>
-          <div style={{ fontSize: 56, fontWeight: 700, color: style.text_primary }}>{left.title}</div>
+          <div style={{ fontFamily: style.font_serif || "Georgia, serif", fontSize: 58, fontWeight: 700, color: style.text_primary }}>{left.title}</div>
           <div style={{ fontFamily: style.font_mono, fontSize: 30, color: style.text_muted }}>
             {left.metric}
           </div>
@@ -386,7 +532,7 @@ const ComparisonSplit: React.FC<{
           >
             {right.badge}
           </span>
-          <div style={{ fontSize: 56, fontWeight: 700, color: style.accent_primary }}>{right.title}</div>
+          <div style={{ fontFamily: style.font_serif || "Georgia, serif", fontSize: 58, fontWeight: 700, color: style.accent_primary }}>{right.title}</div>
           <div style={{ fontFamily: style.font_mono, fontSize: 30, color: style.text_primary }}>
             {right.metric}
           </div>
@@ -443,7 +589,7 @@ const EditorialQuote: React.FC<{
         gap: 28,
       }}
     >
-      <div style={{ fontSize: 44, lineHeight: 1.4, color: style.text_primary, fontWeight: 500 }}>
+      <div style={{ fontFamily: style.font_serif || "Georgia, serif", fontSize: 46, lineHeight: 1.42, color: style.text_primary, fontWeight: 500 }}>
         {parts.map((part, idx) =>
           highlightPhrase && part.toLowerCase() === highlightPhrase.toLowerCase() ? (
             <span
@@ -464,6 +610,420 @@ const EditorialQuote: React.FC<{
       </div>
       <div style={{ fontFamily: style.font_mono, fontSize: 24, color: style.text_muted }}>
         — {payload.quote_source || "Technical Takeaway"}
+      </div>
+    </div>
+  );
+};
+
+interface FlowNodeSpec {
+  id: string;
+  kind?: "users" | "router" | "server" | "database";
+  label?: string;
+  mount_beat?: number;
+  cpu?: number;
+}
+
+interface FlowWireSpec {
+  from: string;
+  to: string;
+  label?: string;
+  color?: string;
+  mount_beat?: number;
+  dashed?: boolean;
+}
+
+const AnimatedFlowchart: React.FC<{
+  style: VizoriseSceneProps["style"];
+  payload: Record<string, any>;
+  beats: VizoriseSceneProps["beats"];
+}> = ({ style, payload, beats }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+
+  const activeBeatIdx = Math.max(
+    0,
+    beats.findIndex((b) => frame >= b.start_frame && frame <= b.end_frame)
+  );
+  const currentBeat = beats[activeBeatIdx] || beats[0];
+
+  // Accumulate active_elements and element_states up to the current beat
+  const firstSeenBeat: Record<string, number> = {};
+  const currentStates: Record<string, string> = {};
+  beats.forEach((b, idx) => {
+    if (idx <= activeBeatIdx) {
+      (b.active_elements || []).forEach((id) => {
+        if (firstSeenBeat[id] === undefined) firstSeenBeat[id] = idx;
+      });
+      Object.entries(b.element_states || {}).forEach(([k, v]) => {
+        currentStates[k] = v;
+      });
+    }
+  });
+
+  const nodes: FlowNodeSpec[] = payload.nodes || [
+    { id: "clients", kind: "users", label: "Clients", mount_beat: 0 },
+    { id: "limiter", kind: "router", label: "Rate Limiter", mount_beat: 1 },
+    { id: "api", kind: "server", label: "API Server", mount_beat: 2 },
+    { id: "store", kind: "database", label: "Redis Counter", mount_beat: 3 },
+  ];
+  const wires: FlowWireSpec[] = payload.wires || [
+    { from: "clients", to: "limiter", label: "req/s", mount_beat: 1, color: "#f59e0b" },
+    { from: "limiter", to: "api", label: "allow", mount_beat: 2, color: "#22c55e" },
+    { from: "api", to: "store", label: "incr", mount_beat: 3, color: "#38bdf8" },
+  ];
+
+  const hasCode = Array.isArray(payload.code_lines) && payload.code_lines.length > 0;
+  const layoutMode: string = payload.layout_mode || (hasCode ? "split_stage" : "pipeline");
+
+  // Compute deterministic non-overlapping node centers
+  const stageLeft = layoutMode === "split_stage" ? 650 : 140;
+  const stageRight = 1620;
+  const nodePositions: Record<string, { x: number; y: number }> = {};
+  const count = Math.max(1, nodes.length);
+  nodes.forEach((n, idx) => {
+    const t = count === 1 ? 0.5 : idx / (count - 1);
+    const x = Math.round(stageLeft + t * (stageRight - stageLeft));
+    const y = count >= 4 && idx % 2 === 1 ? 370 : 470;
+    nodePositions[n.id] = { x, y };
+  });
+
+  const getMountFrame = (id: string, explicitBeat?: number): number => {
+    const bIdx =
+      explicitBeat !== undefined
+        ? explicitBeat
+        : firstSeenBeat[id] !== undefined
+          ? firstSeenBeat[id]
+          : 0;
+    const clampedIdx = Math.min(Math.max(0, bIdx), Math.max(0, beats.length - 1));
+    return beats[clampedIdx]?.start_frame ?? 0;
+  };
+
+  const steps: string[] = payload.steps || beats.slice(0, 3).map((b) => b.beat_id.toUpperCase());
+  const codeLines: any[] = payload.code_lines || [];
+  const metrics: any[] = payload.metrics || [];
+  const table = payload.table;
+  const store = payload.store;
+
+  const activeLine =
+    payload.active_lines?.[activeBeatIdx] ??
+    (codeLines.length > 0 ? Math.min(codeLines.length, activeBeatIdx + 2) : undefined);
+
+  return (
+    <div
+      style={{
+        position: "relative",
+        width: 1824,
+        height: 980,
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+      }}
+    >
+      {/* Organic serif header + StepperPills */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 12px" }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 18 }}>
+          <span
+            style={{
+              fontFamily: style.font_serif || "Georgia, serif",
+              fontSize: 48,
+              fontWeight: 700,
+              color: style.text_primary,
+              letterSpacing: "-0.015em",
+            }}
+          >
+            {payload.title || "System Flow"}
+          </span>
+          {payload.subtitle && payload.subtitle !== payload.title && (
+            <span
+              style={{
+                fontFamily: style.font_serif || "Georgia, serif",
+                fontSize: 34,
+                color: style.text_muted,
+              }}
+            >
+              · {payload.subtitle}
+            </span>
+          )}
+        </div>
+        <StepperPills
+          steps={steps.map((s, i) => ({ num: i + 1, label: s }))}
+          activeIndex={Math.min(steps.length - 1, activeBeatIdx)}
+          accent={style.accent_primary}
+        />
+      </div>
+
+      {/* Main borderless stage */}
+      <div style={{ position: "relative", width: 1824, height: 890 }}>
+        {/* Auto-routed animated Bezier wires */}
+        <svg
+          width="1824"
+          height="890"
+          viewBox="0 0 1824 890"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 1 }}
+        >
+          {wires.map((w, idx) => {
+            const p1 = nodePositions[w.from];
+            const p2 = nodePositions[w.to];
+            if (!p1 || !p2) return null;
+            const mFrame = getMountFrame(w.to, w.mount_beat);
+            if (frame < mFrame) return null;
+            const dx = (p2.x - p1.x) * 0.45;
+            const d = `M ${p1.x + 55} ${p1.y} C ${p1.x + 55 + dx} ${p1.y}, ${p2.x - 55 - dx} ${p2.y}, ${p2.x - 55} ${p2.y}`;
+            return (
+              <AnimatedWire
+                key={`${w.from}-${w.to}-${idx}`}
+                d={d}
+                color={w.color || "#38bdf8"}
+                frame={frame}
+                packetLabel={w.label}
+                packetColor={w.color || style.accent_primary}
+                packetStartFrame={mFrame}
+                packetEndFrame={mFrame + 55}
+                repeatFrames={54 + idx * 4}
+                dashed={w.dashed}
+              />
+            );
+          })}
+        </svg>
+
+        {/* Optional Left Rail (CodeWindow + RingGauges) */}
+        {layoutMode === "split_stage" && (
+          <div
+            style={{
+              position: "absolute",
+              left: 8,
+              top: 28,
+              zIndex: 2,
+              display: "flex",
+              flexDirection: "column",
+              gap: 30,
+            }}
+          >
+            {codeLines.length > 0 && (
+              <CodeWindow
+                filename={payload.code_filename || "handler · pseudocode"}
+                activeLine={activeLine}
+                width={560}
+                style={style}
+                lines={codeLines}
+              />
+            )}
+            {metrics.length > 0 && (
+              <div style={{ display: "flex", alignItems: "center", gap: 40, paddingLeft: 18 }}>
+                {metrics.slice(0, 2).map((m: any, i: number) => (
+                  <RingGauge
+                    key={i}
+                    value={Number(m.value ?? 0.6)}
+                    readout={String(m.readout ?? "—")}
+                    previousReadout={m.previous}
+                    label={String(m.label ?? "metric")}
+                    color={m.color || style.accent_primary}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Progressively mounted pipeline nodes */}
+        {nodes.map((n) => {
+          const pos = nodePositions[n.id];
+          const mFrame = getMountFrame(n.id, n.mount_beat);
+          const mounted = frame >= mFrame;
+          const enter = spring({
+            frame: Math.max(0, frame - mFrame),
+            fps,
+            config: { damping: 16, stiffness: 140 },
+          });
+          const stateStr = (currentStates[n.id] || "").toLowerCase();
+          const isOverloaded = stateStr.includes("overload") || stateStr.includes("error") || stateStr.includes("limit");
+          const isActive = (currentBeat?.active_elements || []).includes(n.id);
+          const cpu = isOverloaded ? 96 : n.cpu ?? (isActive ? 72 : 42);
+
+          return (
+            <div
+              key={n.id}
+              style={{
+                position: "absolute",
+                left: pos.x - 110,
+                top: pos.y - 110,
+                width: 220,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                zIndex: 2,
+                opacity: mounted ? safeInterpolate(enter, 0, 1, 0, 1) : 0,
+                transform: `scale(${mounted ? safeInterpolate(enter, 0, 1, 0.84, isActive ? 1.04 : 1) : 0.84})`,
+              }}
+            >
+              {n.kind === "users" ? (
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+                  <UnitGrid
+                    total={20}
+                    active={isOverloaded ? 20 : 14}
+                    columns={5}
+                    shape="circle"
+                    color={isOverloaded ? "#ef4444" : "#9ca3af"}
+                    size={15}
+                  />
+                  <span style={{ fontFamily: style.font_mono, fontSize: 16, color: style.text_primary }}>
+                    {n.label || "Clients"}
+                  </span>
+                </div>
+              ) : n.kind === "router" ? (
+                <LoadBalancerNode label={n.label || "Router"} active={!isOverloaded} />
+              ) : n.kind === "database" ? (
+                <DatabaseCylinder label={n.label || "Store"} cpuPercent={cpu} />
+              ) : (
+                <ServerRack powered={!isOverloaded} label={n.label || "Service"} load={cpu / 100} />
+              )}
+            </div>
+          );
+        })}
+
+        {/* Optional DataTableCard top-right */}
+        {table && (
+          <div style={{ position: "absolute", right: 20, top: 18, zIndex: 2 }}>
+            <DataTableCard
+              badge={table.badge || "metrics"}
+              headers={table.headers || ["key", "value"]}
+              rows={table.rows || []}
+              width={420}
+              style={style}
+            />
+          </div>
+        )}
+
+        {/* Optional SharedStoreBar bottom-right */}
+        {store && (
+          <div style={{ position: "absolute", right: 24, bottom: 28, zIndex: 2 }}>
+            <SharedStoreBar
+              storeName={store.name || "state"}
+              keyValue={store.value || "active"}
+              caption={store.caption || "live state"}
+              accent={style.accent_primary}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const DataStoryScene: React.FC<{
+  style: VizoriseSceneProps["style"];
+  payload: Record<string, any>;
+  beats: VizoriseSceneProps["beats"];
+}> = ({ style, payload, beats }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const bs = useBeatState(beats, frame);
+
+  const showFitted = bs.isMounted("fitted_plot", 1);
+  const showFormula = bs.isMounted("loss_formula", 1);
+  const showBars = bs.isMounted("error_bars", 2);
+
+  const fittedEnter = spring({ frame: Math.max(0, frame - bs.mountFrame("fitted_plot", 1)), fps, config: { damping: 16 } });
+  const barsEnter = spring({ frame: Math.max(0, frame - bs.mountFrame("error_bars", 2)), fps, config: { damping: 16 } });
+
+  const points = payload.points || [
+    { x: 0.7, y: 9 }, { x: 1.1, y: 12 }, { x: 1.5, y: 18 }, { x: 2.2, y: 27 },
+    { x: 3.8, y: 40 }, { x: 5.2, y: 38 }, { x: 6.1, y: 45 }, { x: 7.1, y: 51 },
+    { x: 8.0, y: 46 }, { x: 8.3, y: 53 },
+  ];
+
+  const baseline = payload.baseline_line || { m: 0, b: 30, label: "the flat guess", color: "#9ca3af" };
+  const fitted = payload.fitted_line || { m: 5.3, b: 8.5, label: "our line", color: "#60a5fa" };
+  const bars: number[] = payload.error_bars || [4, 12, 18, 25, 36, 64, 121, 169, 256, 441];
+
+  return (
+    <div style={{ width: 1824, height: 980, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 18, paddingLeft: 8 }}>
+        <span style={{ fontFamily: style.font_serif || "Georgia, serif", fontSize: 48, fontWeight: 700, color: style.text_primary }}>
+          {payload.title || "Mean squared error"}
+        </span>
+        {payload.subtitle && (
+          <span style={{ fontFamily: style.font_serif || "Georgia, serif", fontSize: 42, color: style.text_muted }}>
+            · {payload.subtitle}
+          </span>
+        )}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.15fr", gap: 28, alignItems: "center", flex: 1 }}>
+        {/* Left: Baseline Scatter */}
+        <div style={{ display: "flex", justifyContent: "center" }}>
+          <ScatterPlot
+            points={points}
+            xMax={payload.x_max || 10}
+            yMax={payload.y_max || 70}
+            xLabel={payload.x_label || "distance (km)"}
+            yLabel={payload.y_label || "minutes"}
+            line={baseline}
+            callout={payload.baseline_callout || "loss 270"}
+            width={490}
+            height={680}
+          />
+        </div>
+
+        {/* Center: Fitted Line + Squared-Error Boxes */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            opacity: showFitted ? safeInterpolate(fittedEnter, 0, 1, 0, 1) : 0.12,
+            transform: `translateY(${showFitted ? safeInterpolate(fittedEnter, 0, 1, 18, 0) : 18}px)`,
+          }}
+        >
+          <ScatterPlot
+            points={points}
+            xMax={payload.x_max || 10}
+            yMax={payload.y_max || 70}
+            xLabel={payload.x_label || "distance (km)"}
+            yLabel={payload.y_label || "minutes"}
+            line={fitted}
+            showErrorSquares={showFitted}
+            width={490}
+            height={680}
+          />
+        </div>
+
+        {/* Right: Annotated KaTeX Formula + Sorted Error Bars */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 24, alignItems: "center" }}>
+          <div style={{ opacity: showFormula ? 1 : 0.18 }}>
+            <AnnotatedFormula
+              title={payload.formula_title || "Loss · mean squared error"}
+              latex={payload.latex || String.raw`L(w, b) = \frac{1}{n}\sum (wx_i + b - y_i)^2`}
+              annotations={payload.annotations || [
+                { label: "average" },
+                { label: "prediction", color: "#60a5fa" },
+                { label: "actual", color: "#f59e0b" },
+              ]}
+              resultLine={payload.result_line}
+              width={600}
+              style={style}
+            />
+          </div>
+
+          <div
+            style={{
+              padding: "20px 24px",
+              borderRadius: 16,
+              backgroundColor: "#222428",
+              border: `1.5px solid ${style.border_color}`,
+              opacity: showBars ? safeInterpolate(barsEnter, 0, 1, 0, 1) : 0.14,
+            }}
+          >
+            <BarSeries
+              values={bars}
+              threshold={payload.bar_threshold || 270}
+              thresholdLabel={payload.bar_threshold_label || "average = 270"}
+              caption={payload.bar_caption || "each order's squared error"}
+              width={550}
+              height={220}
+            />
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -492,8 +1052,12 @@ export const EditorialScene: React.FC<VizoriseSceneProps> = (props) => {
 
   const renderArchetype = () => {
     switch (archetype) {
+      case "data_story":
+        return <DataStoryScene style={style} payload={{ title: props.title, ...payload }} beats={beats} />;
+      case "animated_flowchart":
+        return <AnimatedFlowchart style={style} payload={{ title: props.title, ...payload }} beats={beats} />;
       case "formula_substitution":
-        return <FormulaSubstitution style={style} payload={payload} beats={beats} />;
+        return <FormulaSubstitution style={style} payload={{ title: props.title, ...payload }} beats={beats} />;
       case "comparison_split":
         return <ComparisonSplit style={style} payload={payload} beats={beats} />;
       case "editorial_quote":
@@ -520,29 +1084,15 @@ export const EditorialScene: React.FC<VizoriseSceneProps> = (props) => {
   };
 
   return (
-    <AbsoluteFill
-      style={{
-        backgroundColor: style.bg_color,
-        fontFamily: style.font_sans,
-        color: style.text_primary,
-        padding: 72,
-      }}
+    <EditorialBackdrop
+      title={props.title}
+      badge={archetype.replace(/_/g, " ")}
+      progress={frame / Math.max(1, props.duration_frames)}
+      footerLeft={props.visual_metaphor}
+      footerRight={`beat ${Math.min(beats.length, beats.findIndex((b) => frame >= b.start_frame && frame <= b.end_frame) + 1 || 1)} / ${Math.max(1, beats.length)}`}
+      style={style}
     >
-      <div
-        style={{
-          position: "absolute",
-          top: 44,
-          left: 72,
-          fontSize: 28,
-          fontWeight: 600,
-          color: style.text_muted,
-          letterSpacing: "0.01em",
-        }}
-      >
-        {props.title}
-      </div>
-
       <CameraViewport keyframes={keyframes}>{renderArchetype()}</CameraViewport>
-    </AbsoluteFill>
+    </EditorialBackdrop>
   );
 };
