@@ -66,13 +66,16 @@ async def ask_json(
     system_prompt: str,
     temperature: float = 0.3,
 ) -> dict:
-    """Call LLM and guarantee a parsed JSON dict (with response_format + 1 repair retry)."""
+    """Call LLM and guarantee a parsed JSON dict (with clean fallback + 1 repair retry)."""
+    cfg = get_config()
+    use_json_mode = not (cfg.base_url and ("127.0.0.1" in cfg.base_url or "localhost" in cfg.base_url))
     try:
+        kwargs = {"response_format": {"type": "json_object"}} if use_json_mode else {}
         raw = await simple_prompt(
             prompt=prompt,
             system_prompt=system_prompt,
             temperature=temperature,
-            response_format={"type": "json_object"},
+            **kwargs,
         )
     except Exception:
         raw = await simple_prompt(
@@ -82,19 +85,23 @@ async def ask_json(
         )
 
     try:
-        return extract_json_object(raw)
+        parsed = extract_json_object(raw)
+        if parsed and list(parsed.keys()) != [""]:
+            return parsed
     except ValueError:
-        repair_prompt = (
-            "Your previous response was not valid JSON. "
-            "Convert it into ONLY a single valid JSON object (no markdown, no prose, no code fences):\n\n"
-            f"{raw[:4000]}"
-        )
-        repaired = await simple_prompt(
-            prompt=repair_prompt,
-            system_prompt=system_prompt,
-            temperature=0.1,
-        )
-        return extract_json_object(repaired)
+        pass
+
+    repair_prompt = (
+        "Your previous response was not valid JSON. "
+        "Convert it into ONLY a single valid JSON object (no markdown, no prose, no code fences):\n\n"
+        f"{raw[:4000]}"
+    )
+    repaired = await simple_prompt(
+        prompt=repair_prompt,
+        system_prompt=system_prompt,
+        temperature=0.1,
+    )
+    return extract_json_object(repaired)
 
 
 RESEARCH_SYSTEM_PROMPT = """You are an expert technical educator and researcher.
@@ -109,6 +116,25 @@ Return ONLY valid JSON matching this schema:
   "examples": ["..."]
 }
 Keep claims concise, accurate, and grounded in the provided source when one is given."""
+
+
+class StageValidationError(RuntimeError):
+    """Raised when an upstream knowledge/script stage returns invalid or empty output."""
+
+
+def _to_str_list(items: object) -> list[str]:
+    if not isinstance(items, list):
+        return []
+    out: list[str] = []
+    for item in items:
+        if isinstance(item, str):
+            out.append(item)
+        elif isinstance(item, dict):
+            parts = [f"{k}: {v}" for k, v in item.items() if k != "id" and v]
+            out.append(" | ".join(parts) if parts else json.dumps(item))
+        else:
+            out.append(str(item))
+    return out
 
 
 async def research_topic(
@@ -138,15 +164,17 @@ async def research_topic(
         VerifiedClaim(**c) if isinstance(c, dict) else VerifiedClaim(statement=str(c))
         for c in data.get("claims", [])
     ]
+    if not claims:
+        raise StageValidationError(f"Invalid topic research for {topic!r}: 0 claims returned")
     return TopicKnowledgeBase(
         topic=topic,
         audience=audience,
         claims=claims,
-        mental_models=list(data.get("mental_models", [])),
-        analogies=list(data.get("analogies", [])),
-        equations=list(data.get("equations", [])),
-        misconceptions=list(data.get("misconceptions", [])),
-        examples=list(data.get("examples", [])),
+        mental_models=_to_str_list(data.get("mental_models", [])),
+        analogies=_to_str_list(data.get("analogies", [])),
+        equations=_to_str_list(data.get("equations", [])),
+        misconceptions=_to_str_list(data.get("misconceptions", [])),
+        examples=_to_str_list(data.get("examples", [])),
     )
 
 

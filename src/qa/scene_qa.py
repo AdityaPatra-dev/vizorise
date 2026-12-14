@@ -22,6 +22,8 @@ from src.config import SceneSpec, get_scene_dir
 class QAReport(BaseModel):
     scene_id: str
     passed: bool
+    render_status: str = "SUCCESS"
+    degraded_reason: Optional[str] = None
     temporal_errors: list[str] = Field(default_factory=list)
     media_errors: list[str] = Field(default_factory=list)
     visual_warnings: list[str] = Field(default_factory=list)
@@ -105,11 +107,18 @@ def verify_rendered_scene(
     keyframes = extract_sample_keyframes(muxed_mp4, scene_dir / "keyframes", count=3)
     if len(keyframes) < 2:
         media_errors.append("Failed to extract representative keyframes from rendered MP4")
+    elif keyframes[0].read_bytes() == keyframes[-1].read_bytes():
+        visual_warnings.append("Sampled keyframes are byte-identical (possible frozen scene)")
 
-    passed = not temporal_errors and not media_errors
+    if spec.render_status == "DEGRADED":
+        visual_warnings.append(f"DEGRADED render: {spec.degraded_reason or 'fallback used'}")
+
+    passed = not temporal_errors and not media_errors and spec.render_status != "FAILED"
     report = QAReport(
         scene_id=spec.scene_id,
         passed=passed,
+        render_status=spec.render_status,
+        degraded_reason=spec.degraded_reason,
         temporal_errors=temporal_errors,
         media_errors=media_errors,
         visual_warnings=visual_warnings,

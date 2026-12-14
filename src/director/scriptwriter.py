@@ -16,13 +16,15 @@ from src.knowledge.researcher import ask_json
 from src.llm.client import get_config
 
 SCRIPT_SYSTEM_PROMPT = """You are an elite technical video scriptwriter (like 3Blue1Brown or ZacharyLLM).
-Write a concise, punchy, visual-first narration script split into 2-4 macro-scenes totaling roughly the target duration.
+Write a deeply explained, punchy, visual-first narration script split into sequential macro-scenes (~15-35s each) totaling roughly the target duration.
 
 CRITICAL RULES:
-1. Every sentence MUST suggest a concrete visual change (a matrix growing, a formula substituting numbers, a curve shifting, a kinetic highlight)—never write essay-like filler.
-2. Keep spoken narration natural, crisp, and ~130-150 words per minute.
-3. Choose `preferred_renderer` per scene:
-   - "remotion" for kinetic typography, token/comparison grids, timelines, quote cards, live formula substitutions, and editorial layouts.
+1. RUNNING EXAMPLE CONTINUITY: Anchor the explanation in ONE concrete, evolving running example (e.g., a specific app, request flow, equation, or system) that persists and mutates across scenes rather than inventing disconnected examples.
+2. VISUAL-FIRST NARRATION: Every sentence MUST correspond to a concrete visual change on screen (a packet moving along a wire, a line highlighting in pseudocode, a metric gauge spiking, a matrix growing, a formula substituting numbers)—never write essay-like filler.
+3. ADAPTIVE PACING: Insert `[pause:1.5s]` or `[pause:2.5s]` markers right after a complex equation, plot reveal, or simulation completes so the viewer has time to absorb the visual.
+4. Keep spoken narration natural, crisp, and ~130-150 words per minute.
+4. Choose `preferred_renderer` per scene:
+   - "remotion" for bespoke animated flowcharts (`custom_svg`), pseudocode walkthroughs, token/comparison grids, live formula substitutions, and editorial layouts.
    - "manim" for mathematical plots, geometry, continuous transformations, vector fields, or step-by-step equation derivations.
 4. Return ONLY valid JSON:
 {
@@ -49,10 +51,11 @@ async def write_scene_scripts(
         return _offline_scripts_fallback(kb)
 
     target_words = max(60, int(target_duration_sec * 2.3))
+    target_scenes = max(3, min(14, round(target_duration_sec / 22)))
     prompt = (
         f"Topic: {kb.topic}\n"
         f"Audience: {kb.audience}\n"
-        f"Target duration: ~{target_duration_sec}s (~{target_words} words total across all scenes)\n\n"
+        f"Target duration: ~{target_duration_sec}s (~{target_words} words total across ~{target_scenes} sequential scenes)\n\n"
         f"Knowledge Base:\n{kb.model_dump_json(indent=2)}"
     )
     data = await ask_json(

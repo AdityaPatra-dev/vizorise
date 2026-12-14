@@ -69,6 +69,7 @@ async def _run_pipeline(
     specs = []
     muxed_clips: list[Path] = []
     prev_archetype: Optional[str] = None
+    prev_spec = None
 
     for script in scripts:
         scene_dir = get_scene_dir(output_root, script.scene_id)
@@ -86,9 +87,10 @@ async def _run_pipeline(
             from src.config import SceneSpec
             spec = SceneSpec.model_validate_json(spec_path.read_text(encoding="utf-8"))
         else:
-            spec = await direct_scene(script, track, kb, prev_archetype=prev_archetype)
+            spec = await direct_scene(script, track, kb, prev_archetype=prev_archetype, prev_scene_spec=prev_spec)
             spec_path.write_text(spec.model_dump_json(indent=2), encoding="utf-8")
         prev_archetype = spec.archetype
+        prev_spec = spec
         specs.append(spec)
 
         if is_target or not muxed_path.exists():
@@ -116,7 +118,7 @@ async def _run_pipeline(
 
     # 5. Compose Final Video
     final_mp4 = output_root / "final.mp4"
-    concat_videos(muxed_clips, final_mp4)
+    concat_videos(muxed_clips, final_mp4, transitions=[s.transition_out for s in specs])
 
     plan = VideoPlan(
         project_id=project_id,

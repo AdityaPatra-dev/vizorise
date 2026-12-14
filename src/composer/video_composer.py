@@ -132,8 +132,31 @@ def mux_video_audio(video_path: Path, audio_path: Path, output_path: Path) -> No
     run_ffmpeg(cmd, f"Muxed {video_path.name} + {audio_path.name}")
 
 
-def concat_videos(input_paths: List[Path], output_path: Path, fade: float = 0.25) -> None:
-    """Concatenate muxed scene MP4s with subtle crossfades and zero A/V drift."""
+XFADE_MAP = {
+    "slide": "slideleft",
+    "wipe": "wipeleft",
+    "smooth": "smoothleft",
+    "camera_zoom": "smoothup",
+    "fade": "fade",
+}
+
+
+def _pick_xfade(transitions: list[str] | None, idx: int) -> str:
+    if transitions and idx - 1 < len(transitions):
+        raw = (transitions[idx - 1] or "").lower()
+        if raw in XFADE_MAP:
+            return XFADE_MAP[raw]
+    cycle = ["smoothleft", "wipeleft", "smoothup", "slideleft"]
+    return cycle[(idx - 1) % len(cycle)]
+
+
+def concat_videos(
+    input_paths: List[Path],
+    output_path: Path,
+    fade: float = 0.25,
+    transitions: list[str] | None = None,
+) -> None:
+    """Concatenate muxed scene MP4s with directional transitions and zero A/V drift."""
     if not input_paths:
         raise ValueError("concat_videos called with empty input_paths")
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -181,8 +204,9 @@ def concat_videos(input_paths: List[Path], output_path: Path, fade: float = 0.25
                 offset = max(0.05, cum_dur - fade)
                 v_out = f"v{idx}"
                 a_out = f"a{idx}"
+                xfade_name = _pick_xfade(transitions, idx)
                 filters.append(
-                    f"[{v_prev}][vin{idx}]xfade=transition=fade:duration={fade}:offset={offset:.3f}[{v_out}]"
+                    f"[{v_prev}][vin{idx}]xfade=transition={xfade_name}:duration={fade}:offset={offset:.3f}[{v_out}]"
                 )
                 filters.append(f"[{a_prev}][ain{idx}]acrossfade=d={fade}[{a_out}]")
                 v_prev, a_prev = v_out, a_out

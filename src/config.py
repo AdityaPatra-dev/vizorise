@@ -87,6 +87,7 @@ class SceneScript(BaseModel):
     narration_script: str
     rough_visual_idea: str
     preferred_renderer: Optional[Literal["manim", "remotion"]] = None
+    visual_cues: list[str] = Field(default_factory=list)
 
 
 class PersistentElement(BaseModel):
@@ -139,6 +140,8 @@ class SceneSpec(BaseModel):
     fps: int = Field(default=30, gt=0)
     narration_hash: str = ""
     beats: list[AnimationBeat] = Field(min_length=1)
+    render_status: Literal["SUCCESS", "DEGRADED", "FAILED"] = "SUCCESS"
+    degraded_reason: Optional[str] = None
 
 
 class VideoPlan(BaseModel):
