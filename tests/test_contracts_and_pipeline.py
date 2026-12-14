@@ -94,3 +94,46 @@ def test_scene_qa_catches_unknown_element_and_overlap():
     errs = audit_scene_spec(spec)
     assert any("unknown element" in e for e in errs)
     assert any("overlaps" in e for e in errs)
+
+
+def test_no_kv_cache_leakage_in_non_kv_fallback():
+    from src.director.creative_director import _infer_remotion_archetype
+
+    script = SceneScript(
+        scene_id="s_rate",
+        order=1,
+        title="Token Bucket Rate Limiting",
+        narration_script="Clients send bursts of API requests through a rate limiter backed by Redis.",
+        rough_visual_idea="Users -> Limiter -> API -> Redis",
+    )
+    arch, payload = _infer_remotion_archetype(script)
+    assert arch == "animated_flowchart"
+    serialized = str(payload).lower()
+    assert "kv cache" not in serialized
+    assert "the cat sat" not in serialized
+
+
+def test_research_raises_stage_validation_error_on_empty_claims(monkeypatch):
+    import asyncio
+    from src.knowledge import researcher
+    from src.llm.client import LLMConfig
+
+    monkeypatch.setattr(researcher, "get_config", lambda: LLMConfig(api_key="sk-test"))
+
+    async def fake_ask_json(*args, **kwargs):
+        return {"claims": [], "analogies": ["only analogy"]}
+
+    monkeypatch.setattr(researcher, "ask_json", fake_ask_json)
+    with pytest.raises(researcher.StageValidationError):
+        asyncio.run(researcher.research_topic("API Rate Limiting"))
+
+
+def test_parse_pause_segments():
+    from src.audio.tts_engine import parse_pause_segments
+
+    segs = parse_pause_segments("Here is the loss function. [pause:2.5s] Now watch the line fit.")
+    assert segs == [
+        ("Here is the loss function.", 0.0),
+        ("__PAUSE__", 2.5),
+        ("Now watch the line fit.", 0.0),
+    ]
