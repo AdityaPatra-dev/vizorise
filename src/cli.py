@@ -62,7 +62,18 @@ async def _run_pipeline(
     console.print(f"[green]✓[/green] Knowledge base ready ({len(kb.claims)} claims)")
 
     # 2. Educational Scriptwriter
-    scripts = await write_scene_scripts(kb, target_duration_sec=duration)
+    scripts_path = output_root / "scripts.json"
+    if scripts_path.exists() and not force and only_scene:
+        import json
+        from src.config import SceneScript
+        scripts = [SceneScript(**s) for s in json.loads(scripts_path.read_text(encoding="utf-8"))]
+    else:
+        import json
+        scripts = await write_scene_scripts(kb, target_duration_sec=duration)
+        scripts_path.write_text(
+            json.dumps([s.model_dump() for s in scripts], indent=2),
+            encoding="utf-8",
+        )
     console.print(f"[green]✓[/green] Planned {len(scripts)} macro-scene(s)")
 
     video_style = VideoStyle()
@@ -73,6 +84,7 @@ async def _run_pipeline(
 
     for script in scripts:
         scene_dir = get_scene_dir(output_root, script.scene_id)
+        (scene_dir / "script.json").write_text(script.model_dump_json(indent=2), encoding="utf-8")
         muxed_path = scene_dir / "scene.mp4"
         is_target = (only_scene is None) or (only_scene == script.scene_id)
 

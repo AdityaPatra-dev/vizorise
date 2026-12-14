@@ -43,9 +43,11 @@ def extract_json_object(raw: str) -> dict:
             if ch != "{":
                 continue
             snippet = text[idx:]
-            fixed_tex = re.sub(r'\\([tfnr])(?=[a-zA-Z])', r'\\\\\1', snippet)
+            cleaned = re.sub(r"//[^\n]*", "", snippet)
+            cleaned = re.sub(r",\s*([}\]])", r"\1", cleaned)
+            fixed_tex = re.sub(r'\\([tfnr])(?=[a-zA-Z])', r'\\\\\1', cleaned)
             fixed_tex = re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", fixed_tex)
-            for attempt_str in (snippet, fixed_tex):
+            for attempt_str in (snippet, cleaned, fixed_tex):
                 try:
                     obj, _ = decoder.raw_decode(attempt_str)
                     if isinstance(obj, dict):
@@ -157,7 +159,7 @@ async def research_topic(
     """Research a topic and return a structured TopicKnowledgeBase."""
     cfg = get_config()
     if not cfg.api_key or cfg.api_key == "your-api-key-here":
-        return _offline_knowledge_fallback(topic, audience, source_text)
+        raise StageValidationError("LLM_API_KEY is not configured; cannot research topic dynamically.")
 
     source_block = f"\n\nUSER SOURCE MATERIAL:\n{source_text[:6000]}" if source_text else ""
     prompt = (
@@ -194,67 +196,4 @@ async def research_topic(
         misconceptions=_to_str_list(data.get("misconceptions", [])),
         examples=_to_str_list(data.get("examples", [])),
         running_example=str(data.get("running_example", "")),
-    )
-
-
-def _offline_knowledge_fallback(
-    topic: str,
-    audience: str,
-    source_text: Optional[str],
-) -> TopicKnowledgeBase:
-    """Deterministic fallback when no LLM API key is configured."""
-    if "kv" in topic.lower() and "cach" in topic.lower():
-        return TopicKnowledgeBase(
-            topic=topic,
-            audience=audience,
-            claims=[
-                VerifiedClaim(
-                    statement="During autoregressive decoding, previously generated tokens' Key and Value vectors do not change when a new token is generated.",
-                    source="Transformer autoregressive attention property",
-                    verified=True,
-                ),
-                VerifiedClaim(
-                    statement="Without KV caching, generating N tokens recomputes K and V for all previous tokens at every step, costing O(N^2) attention projections.",
-                    source="Standard Transformer inference complexity",
-                    verified=True,
-                ),
-                VerifiedClaim(
-                    statement="KV cache memory per token equals 2 * layers * kv_heads * head_dim * bytes_per_element.",
-                    source="Standard KV cache memory formula",
-                    verified=True,
-                ),
-            ],
-            mental_models=[
-                "Only the newest token needs a fresh Query; past Keys and Values are read from memory.",
-                "KV caching trades GPU memory bandwidth/capacity for massive compute savings.",
-            ],
-            analogies=[
-                "Reading a book by keeping sticky notes on previous chapters instead of re-reading from page 1 for every new word."
-            ],
-            equations=[
-                r"\text{KV bytes/token} = 2 \times L \times H_{kv} \times d_h \times b",
-            ],
-            misconceptions=[
-                "KV caching does not change the mathematical output of attention—it produces the exact same logits faster."
-            ],
-            examples=[
-                "Llama-3.1 8B (32 layers, 8 KV heads, 128 head_dim, fp16): 2 * 32 * 8 * 128 * 2 = 131,072 bytes (~128 KB) per token."
-            ],
-        )
-
-    return TopicKnowledgeBase(
-        topic=topic,
-        audience=audience,
-        claims=[
-            VerifiedClaim(
-                statement=source_text[:240] if source_text else f"Core principles and intuition behind {topic}.",
-                source="user_source" if source_text else "general_knowledge",
-                verified=True,
-            )
-        ],
-        mental_models=[f"Understand {topic} through concrete state changes and visual intuition."],
-        analogies=[f"Everyday intuition for {topic}."],
-        equations=[],
-        misconceptions=[f"Common surface-level confusion about {topic}."],
-        examples=[f"Concrete step-by-step example of {topic}."],
     )

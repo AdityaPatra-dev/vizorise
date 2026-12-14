@@ -34,11 +34,13 @@ class WordTiming(BaseModel):
         return self
 
     def to_dict(self) -> dict:
-        """Return dict representation without computed fields for JSON serialization."""
+        """Return dict representation for JSON serialization."""
         return {
             'word': self.word,
             'start_ms': self.start_ms,
             'end_ms': self.end_ms,
+            'start_frame': self.start_frame,
+            'end_frame': self.end_frame,
         }
 
 class SceneTimingTrack(BaseModel):
@@ -111,9 +113,9 @@ async def synthesize_with_word_timings(
             end_ms = math.floor((offset_10k + duration_10k) / 10_000)
             word_text = str(chunk.get('text', ''))
 
-            # Clean up word text - remove punctuation, normalize whitespace
+            # Clean up word text - normalize whitespace while preserving hyphens/apostrophes
             word_text = ' '.join(word_text.split())
-            word_text = ''.join(ch for ch in word_text if ch.isalnum() or ch.isspace())
+            word_text = ''.join(ch for ch in word_text if ch.isalnum() or ch.isspace() or ch in "-'")
 
             timing = WordTiming(
                 word=word_text,

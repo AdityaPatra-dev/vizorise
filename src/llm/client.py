@@ -220,17 +220,39 @@ def chat_completion_sync(
 
 
 async def vlm_completion(
-    messages: list[dict],
+    messages: Optional[list[dict]] = None,
+    prompt: Optional[str] = None,
+    image_paths: Optional[list] = None,
     model: Optional[str] = None,
     temperature: float = 0.7,
     max_tokens: Optional[int] = None,
     **kwargs,
 ) -> Any:
-    """VLM completion with concurrency control and retry logic."""
+    """VLM completion with concurrency control, base64 image encoding, and retry logic."""
+    import base64
+    from pathlib import Path
+
     config = get_config()
     vlm_model = model or config.vlm_model or config.model
     vlm_api_key = config.vlm_api_key or config.api_key
     vlm_base_url = config.vlm_base_url or config.base_url
+
+    built_from_prompt = messages is None
+    if messages is None:
+        content_blocks: list[dict[str, Any]] = []
+        if prompt:
+            content_blocks.append({"type": "text", "text": prompt})
+        for img_path in image_paths or []:
+            p = Path(img_path)
+            if p.exists():
+                b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+                ext = p.suffix.lstrip(".").lower() or "png"
+                mime = "jpeg" if ext in ("jpg", "jpeg") else ext
+                content_blocks.append({
+                    "type": "image_url",
+                    "image_url": {"url": f"data:image/{mime};base64,{b64}"},
+                })
+        messages = [{"role": "user", "content": content_blocks}]
 
     request_params: dict[str, Any] = {
         "model": vlm_model,
@@ -248,15 +270,18 @@ async def vlm_completion(
     if config.extra_headers:
         request_params["extra_headers"] = config.extra_headers
 
-    models_to_try = [model or config.model] + [
-        m for m in (config.fallback_models or []) if m != (model or config.model)
+    models_to_try = [vlm_model] + [
+        m for m in (config.fallback_models or []) if m != vlm_model
     ]
     last_err: Optional[Exception] = None
     for idx, candidate_model in enumerate(models_to_try):
         request_params["model"] = candidate_model
         try:
             async with concurrency_limit():
-                return await call_with_retry(acompletion, **request_params, config=config)
+                resp = await call_with_retry(acompletion, **request_params, config=config)
+                if built_from_prompt:
+                    return resp.choices[0].message.content or ""
+                return resp
         except Exception as e:
             last_err = e
             if idx < len(models_to_try) - 1:
@@ -276,13 +301,15 @@ async def vlm_completion(
 async def simple_prompt(
     prompt: str,
     system: Optional[str] = None,
+    system_prompt: Optional[str] = None,
     model: Optional[str] = None,
     **kwargs,
 ) -> str:
     """Simple one-shot prompt -> response."""
     messages = []
-    if system:
-        messages.append({"role": "system", "content": system})
+    effective_system = system if system is not None else system_prompt
+    if effective_system:
+        messages.append({"role": "system", "content": effective_system})
     messages.append({"role": "user", "content": prompt})
 
     response = await chat_completion(messages, model=model, **kwargs)
