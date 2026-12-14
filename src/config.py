@@ -92,11 +92,26 @@ class SceneScript(BaseModel):
 
 
 class PersistentElement(BaseModel):
-    """Visual object with a stable identity across beats in a macro-scene."""
+    """Visual object (or tiny sub-object) with a stable identity across beats in a macro-scene."""
 
     element_id: str
-    kind: str  # e.g., "matrix", "equation", "token_row", "card_grid", "axes", "text_callout"
+    kind: str  # e.g., "matrix", "equation", "token_row", "card_grid", "axes", "text_callout", "packet", "badge"
     label: Optional[str] = None
+    zone: str = "center"  # "top_left" | "top_right" | "left" | "center" | "right" | "bottom" | "full"
+    parent_id: Optional[str] = None
+    enter_word_index: Optional[int] = None
+    exit_word_index: Optional[int] = None
+
+
+class CameraMoment(BaseModel):
+    """Smooth camera pan/zoom keyframe anchored to a frame or speaker word."""
+
+    frame: int = Field(..., ge=0)
+    scale: float = 1.0
+    translate_x: float = 0.0
+    translate_y: float = 0.0
+    focus_element: Optional[str] = None
+    intent: str = ""
 
 
 class AnimationBeat(BaseModel):
@@ -110,7 +125,10 @@ class AnimationBeat(BaseModel):
     start_frame: int = Field(..., ge=0)
     end_frame: int = Field(..., gt=0)
     active_elements: list[str] = Field(default_factory=list)
+    exit_elements: list[str] = Field(default_factory=list)
     element_states: dict[str, str] = Field(default_factory=dict)
+    element_slots: dict[str, str] = Field(default_factory=dict)  # "main" | "dock_tl" | "dock_tr" | "dock_bl" | "dock_br" | "dock_top" | "dock_left" | "dock_right" | "hidden"
+    element_positions: dict[str, dict[str, float]] = Field(default_factory=dict)
     visual_intent: str
 
     @model_validator(mode="after")
@@ -137,6 +155,7 @@ class SceneSpec(BaseModel):
     transition_out: Literal["cut", "camera_zoom", "morph", "fade"] = "fade"
     style_override: Optional[SceneStyleOverride] = None
     persistent_elements: list[PersistentElement] = Field(default_factory=list)
+    camera_moments: list[CameraMoment] = Field(default_factory=list)
     duration_frames: int = Field(..., gt=0)
     fps: int = Field(default=30, gt=0)
     narration_hash: str = ""

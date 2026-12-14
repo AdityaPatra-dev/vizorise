@@ -34,8 +34,30 @@ export interface AnimationBeatProps {
   start_frame: number;
   end_frame: number;
   active_elements: string[];
+  exit_elements?: string[];
   element_states: Record<string, string>;
+  element_slots?: Record<string, string>;
+  element_positions?: Record<string, Record<string, number>>;
   visual_intent: string;
+}
+
+export interface PersistentElementProps {
+  element_id: string;
+  kind: string;
+  label?: string | null;
+  zone?: string;
+  parent_id?: string | null;
+  enter_word_index?: number | null;
+  exit_word_index?: number | null;
+}
+
+export interface CameraMomentProps {
+  frame: number;
+  scale: number;
+  translate_x: number;
+  translate_y: number;
+  focus_element?: string | null;
+  intent?: string;
 }
 
 export interface VizoriseSceneProps {
@@ -47,6 +69,8 @@ export interface VizoriseSceneProps {
   fps: number;
   style: VideoStyleTokens;
   beats: AnimationBeatProps[];
+  persistent_elements?: PersistentElementProps[];
+  camera_moments?: CameraMomentProps[];
   archetype?: string;
   visual_payload?: Record<string, any>;
 }
