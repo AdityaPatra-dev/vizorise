@@ -44,7 +44,7 @@ AVAILABLE IMPORTS (use ONLY these):
 - `import { Cpu, Database, Server, Zap, Layers, ArrowRight, CheckCircle2, AlertTriangle, Cloud, HardDrive } from "lucide-react";` (any standard lucide-react icon)
 
 STRICT DESIGN & SAFETY RULES:
-1. SINGLE-FILE TSX ONLY (<150 lines): Your response MUST begin directly with `import React from "react";` — NO prose, NO markdown, NO `./components/...` or `../components/...` imports (ONLY `../components/CameraViewport` exists!). Keep the file concise (<150 lines) by reusing `EditorialKit` primitives so it never truncates.
+1. SINGLE-FILE TSX ONLY (<150 lines): Your response MUST begin directly with `import React from "react";` — NO prose, NO markdown, NO `Video` component, NO `./components/...` or `../components/...` imports (ONLY `../components/CameraViewport` exists!). Keep the file concise (<150 lines) by reusing `EditorialKit` primitives so it never truncates.
 2. You MUST use a NAMED export: `export const ActiveCustomScene: React.FC<VizoriseSceneProps> = (props) => { ... };` (NEVER `export default`).
 3. Wrap the entire scene in `<EditorialBackdrop style={style}>` (full-bleed 1920x1080 canvas with radial depth and dot-grid, NO top navbar and NO bottom footer bar). Place the scene heading/hero number organically inside the composition (e.g. top-left), NOT in a separate boxed header bar.
 3. BORDERLESS ORGANIC CANVAS: Place components directly on the `#1e1e1e` canvas (use `EditorialSpreadLayout` with `bordered={false}` default) connected by curved `<svg>` `<AnimatedWire>` paths with traveling data packets (`packetLabel`, `packetStartFrame`, `packetEndFrame`)! Only put subtle borders around specific logical sub-groups (`CodeWindow`, `DataTableCard`, `ArchitecturalStack`, or cache boxes).
@@ -63,6 +63,7 @@ def _strip_tsx_fences(raw: str) -> str:
         code = code[idx:]
     # Strip hallucinated local imports
     code = re.sub(r'^import\s+.*?(?:\./Video|\./generated/ActiveCustomScene).*?\n', '', code, flags=re.MULTILINE)
+    code = re.sub(r'from\s+["\']\.\.?/components/(?!CameraViewport)[^"\']+["\']', 'from "../illustrations/EditorialKit"', code)
     if "export const ActiveCustomScene" not in code and "export { ActiveCustomScene" not in code:
         code = re.sub(r"export\s+default\s+function\s+ActiveCustomScene", "export const ActiveCustomScene = function ActiveCustomScene", code)
         code = re.sub(r"export\s+default\s+ActiveCustomScene\s*;?", "export { ActiveCustomScene };", code)
@@ -207,6 +208,16 @@ async def render_remotion_scene(
         custom_ok = await _generate_verified_custom_tsx(spec, scene_dir)
         if custom_ok:
             comp_id = "VizoriseCustomScene"
+        else:
+            topic_txt = f"{spec.title} {spec.objective} {spec.visual_metaphor}".lower()
+            fallback_arch = (
+                "data_story"
+                if any(k in topic_txt for k in ("regression", "gradient", "loss", "scatter", "plot", "curve", "error", "data"))
+                else "animated_flowchart"
+            )
+            props_payload["archetype"] = fallback_arch
+            props_path.write_text(json.dumps(props_payload, indent=2), encoding="utf-8")
+            print(f"⚠ [custom_svg] fell back to {fallback_arch} for {spec.scene_id}")
 
     scale = "0.75" if quality == "preview" else "1"
     try:
@@ -230,6 +241,15 @@ async def render_remotion_scene(
         )
         # Fallback to built-in editorial archetypes if custom TSX fails at runtime
         if (res.returncode != 0 or not raw_mp4.exists()) and comp_id == "VizoriseCustomScene":
+            ACTIVE_CUSTOM_TSX.write_text(DEFAULT_CUSTOM_PLACEHOLDER, encoding="utf-8")
+            topic_txt = f"{spec.title} {spec.objective} {spec.visual_metaphor}".lower()
+            fallback_arch = (
+                "data_story"
+                if any(k in topic_txt for k in ("regression", "gradient", "loss", "scatter", "plot", "curve", "error", "data"))
+                else "animated_flowchart"
+            )
+            props_payload["archetype"] = fallback_arch
+            props_path.write_text(json.dumps(props_payload, indent=2), encoding="utf-8")
             cmd[4] = "VizoriseScene"
             res = subprocess.run(
                 cmd,

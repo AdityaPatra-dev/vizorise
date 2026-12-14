@@ -100,12 +100,12 @@ def mux_video_audio(video_path: Path, audio_path: Path, output_path: Path) -> No
     output_path.parent.mkdir(parents=True, exist_ok=True)
     audio_ms = probe_duration_ms(audio_path)
     video_ms = probe_duration_ms(video_path)
-    target_sec = audio_ms / 1000.0
-    af_filter = f"loudnorm=I=-16:TP=-1.5:LRA=11,apad,atrim=0:{target_sec:.3f},asetpts=PTS-STARTPTS"
+    target_sec = (audio_ms + 200) / 1000.0
+    af_filter = f"loudnorm=I=-20:TP=-2.0:LRA=11,apad,atrim=0:{target_sec:.3f},asetpts=PTS-STARTPTS"
 
     vf_parts: list[str] = []
-    if video_ms < audio_ms:
-        diff_sec = (audio_ms - video_ms) / 1000.0
+    if video_ms < audio_ms + 200:
+        diff_sec = (audio_ms + 200 - video_ms) / 1000.0
         vf_parts.append(f"tpad=stop_mode=clone:stop_duration={diff_sec:.3f}")
     vf_parts.extend([
         "scale=1920:1080:force_original_aspect_ratio=decrease",
