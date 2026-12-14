@@ -996,10 +996,11 @@ export const AnnotatedFormula: React.FC<{
   title?: string;
   latex: string;
   annotations?: { label: string; color?: string }[];
+  activeAnnotationIdx?: number;
   resultLine?: string;
   width?: number;
   style?: VideoStyleTokens;
-}> = ({ title, latex, annotations = [], resultLine, width = 580, style = DEFAULT_STYLE }) => {
+}> = ({ title, latex, annotations = [], activeAnnotationIdx, resultLine, width = 580, style = DEFAULT_STYLE }) => {
   const html = React.useMemo(
     () => katex.renderToString(latex, { throwOnError: false, displayMode: true }),
     [latex]
@@ -1038,18 +1039,25 @@ export const AnnotatedFormula: React.FC<{
       />
       {annotations.length > 0 && (
         <div style={{ display: "flex", justifyContent: "space-around", gap: 12 }}>
-          {annotations.map((a, idx) => (
-            <span
-              key={idx}
-              style={{
-                fontFamily: style.font_serif || "Georgia, serif",
-                fontSize: 18,
-                color: a.color || style.text_muted,
-              }}
-            >
-              {a.label}
-            </span>
-          ))}
+          {annotations.map((a, idx) => {
+            const isActive = activeAnnotationIdx === idx;
+            return (
+              <span
+                key={idx}
+                style={{
+                  fontFamily: style.font_serif || "Georgia, serif",
+                  fontSize: 18,
+                  fontWeight: isActive ? 700 : 400,
+                  color: isActive ? style.accent_primary : a.color || style.text_muted,
+                  padding: isActive ? "2px 10px" : "2px 6px",
+                  borderRadius: 6,
+                  backgroundColor: isActive ? "rgba(245, 158, 11, 0.14)" : "transparent",
+                }}
+              >
+                {a.label}
+              </span>
+            );
+          })}
         </div>
       )}
       {resultLine && (
@@ -1085,6 +1093,9 @@ export const ScatterPlot: React.FC<{
   showErrorSquares?: boolean;
   errorColor?: string;
   callout?: string;
+  pointRevealProgress?: number; // 0..1 staggered point entrance
+  lineDrawProgress?: number; // 0..1 line draw across
+  squareOpacity?: number; // 0..1 smooth error square fade/scale
   width?: number;
   height?: number;
 }> = ({
@@ -1097,6 +1108,9 @@ export const ScatterPlot: React.FC<{
   showErrorSquares = false,
   errorColor = "#8b5cf6",
   callout,
+  pointRevealProgress = 1,
+  lineDrawProgress = 1,
+  squareOpacity = 1,
   width = 480,
   height = 560,
 }) => {
@@ -1135,6 +1149,7 @@ export const ScatterPlot: React.FC<{
       {/* Squared-error boxes */}
       {line &&
         showErrorSquares &&
+        squareOpacity > 0.01 &&
         points.map((pt, idx) => {
           const predY = line.m * pt.x + line.b;
           const py = toY(pt.y);
@@ -1150,27 +1165,32 @@ export const ScatterPlot: React.FC<{
               width={side}
               height={side}
               fill={errorColor}
-              fillOpacity="0.22"
+              fillOpacity={0.22 * squareOpacity}
               stroke={errorColor}
-              strokeOpacity="0.55"
+              strokeOpacity={0.55 * squareOpacity}
               strokeWidth="1.2"
             />
           );
         })}
 
       {/* Regression / baseline line */}
-      {line && (
+      {line && lineDrawProgress > 0.01 && (
         <g>
-          <line
-            x1={toX(0)}
-            y1={toY(line.b)}
-            x2={toX(xMax * 0.92)}
-            y2={toY(line.m * (xMax * 0.92) + line.b)}
-            stroke={line.color || "#60a5fa"}
-            strokeWidth="4"
-            strokeLinecap="round"
-          />
-          {line.label && (
+          {(() => {
+            const xEnd = xMax * 0.92 * Math.min(1, Math.max(0.02, lineDrawProgress));
+            return (
+              <line
+                x1={toX(0)}
+                y1={toY(line.b)}
+                x2={toX(xEnd)}
+                y2={toY(line.m * xEnd + line.b)}
+                stroke={line.color || "#60a5fa"}
+                strokeWidth="4"
+                strokeLinecap="round"
+              />
+            );
+          })()}
+          {line.label && lineDrawProgress > 0.65 && (
             <text
               x={padL + plotW - 8}
               y={padT + plotH - 16}
@@ -1186,9 +1206,19 @@ export const ScatterPlot: React.FC<{
       )}
 
       {/* Data points */}
-      {points.map((pt, idx) => (
-        <circle key={idx} cx={toX(pt.x)} cy={toY(pt.y)} r="6" fill="#f3f4f6" />
-      ))}
+      {points.map((pt, idx) => {
+        const thresh = (idx + 1) / Math.max(1, points.length);
+        const vis = pointRevealProgress >= thresh * 0.85;
+        return (
+          <circle
+            key={idx}
+            cx={toX(pt.x)}
+            cy={toY(pt.y)}
+            r={vis ? 6 : 0}
+            fill="#f3f4f6"
+          />
+        );
+      })}
 
       {callout && (
         <text
@@ -1212,6 +1242,7 @@ export const BarSeries: React.FC<{
   thresholdLabel?: string;
   caption?: string;
   color?: string;
+  growProgress?: number; // 0..1 staggered bar height growth
   width?: number;
   height?: number;
 }> = ({
@@ -1220,6 +1251,7 @@ export const BarSeries: React.FC<{
   thresholdLabel,
   caption,
   color = "#8b5cf6",
+  growProgress = 1,
   width = 520,
   height = 190,
 }) => {
@@ -1231,7 +1263,8 @@ export const BarSeries: React.FC<{
   return (
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} fill="none">
       {values.map((v, i) => {
-        const bh = Math.max(4, Math.round((v / maxVal) * (baseH - 28)));
+        const localG = Math.min(1, Math.max(0, (growProgress * 1.4) - (i / Math.max(1, values.length)) * 0.4));
+        const bh = Math.max(2, Math.round((v / maxVal) * (baseH - 28) * localG));
         return (
           <rect
             key={i}

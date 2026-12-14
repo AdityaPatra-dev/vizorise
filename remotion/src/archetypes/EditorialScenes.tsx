@@ -810,16 +810,22 @@ const AnimatedFlowchart: React.FC<{
             )}
             {metrics.length > 0 && (
               <div style={{ display: "flex", alignItems: "center", gap: 40, paddingLeft: 18 }}>
-                {metrics.slice(0, 2).map((m: any, i: number) => (
-                  <RingGauge
-                    key={i}
-                    value={Number(m.value ?? 0.6)}
-                    readout={String(m.readout ?? "—")}
-                    previousReadout={m.previous}
-                    label={String(m.label ?? "metric")}
-                    color={m.color || style.accent_primary}
-                  />
-                ))}
+                {metrics.slice(0, 2).map((m: any, i: number) => {
+                  const baseVal = Number(m.value ?? 0.6);
+                  const liveVal =
+                    baseVal * safeInterpolate(frame, 0, 40, 0.2, 1) +
+                    Math.sin(frame * 0.09 + i * 1.5) * 0.045;
+                  return (
+                    <RingGauge
+                      key={i}
+                      value={liveVal}
+                      readout={String(m.readout ?? "—")}
+                      previousReadout={m.previous}
+                      label={String(m.label ?? "metric")}
+                      color={m.color || style.accent_primary}
+                    />
+                  );
+                })}
               </div>
             )}
           </div>
@@ -838,7 +844,15 @@ const AnimatedFlowchart: React.FC<{
           const stateStr = (currentStates[n.id] || "").toLowerCase();
           const isOverloaded = stateStr.includes("overload") || stateStr.includes("error") || stateStr.includes("limit");
           const isActive = (currentBeat?.active_elements || []).includes(n.id);
-          const cpu = isOverloaded ? 96 : n.cpu ?? (isActive ? 72 : 42);
+          const beatProgress = currentBeat
+            ? safeInterpolate(frame, currentBeat.start_frame, Math.min(currentBeat.end_frame, currentBeat.start_frame + 28), 0, 1)
+            : 1;
+          const targetCpu = isOverloaded ? 96 : n.cpu ?? (isActive ? 72 : 42);
+          const prevCpu = isOverloaded ? 72 : 42;
+          const cpu = Math.round(prevCpu + (targetCpu - prevCpu) * beatProgress);
+          const pulseCount = isOverloaded
+            ? 20
+            : Math.min(20, 10 + Math.round(((frame % 60) / 60) * 6) + (isActive ? 2 : 0));
 
           return (
             <div
@@ -861,7 +875,7 @@ const AnimatedFlowchart: React.FC<{
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
                   <UnitGrid
                     total={20}
-                    active={isOverloaded ? 20 : 14}
+                    active={pulseCount}
                     columns={5}
                     shape="circle"
                     color={isOverloaded ? "#ef4444" : "#9ca3af"}
@@ -888,7 +902,10 @@ const AnimatedFlowchart: React.FC<{
             <DataTableCard
               badge={table.badge || "metrics"}
               headers={table.headers || ["key", "value"]}
-              rows={table.rows || []}
+              rows={(table.rows || []).map((r: any, rIdx: number) => ({
+                ...r,
+                active: rIdx === activeBeatIdx % Math.max(1, (table.rows || []).length),
+              }))}
               width={420}
               style={style}
             />
@@ -924,8 +941,17 @@ const DataStoryScene: React.FC<{
   const showFormula = bs.isMounted("loss_formula", 1);
   const showBars = bs.isMounted("error_bars", 2);
 
-  const fittedEnter = spring({ frame: Math.max(0, frame - bs.mountFrame("fitted_plot", 1)), fps, config: { damping: 16 } });
-  const barsEnter = spring({ frame: Math.max(0, frame - bs.mountFrame("error_bars", 2)), fps, config: { damping: 16 } });
+  const b1Start = bs.mountFrame("fitted_plot", 1);
+  const b2Start = bs.mountFrame("error_bars", 2);
+
+  const pointReveal = safeInterpolate(frame, 0, 32, 0, 1);
+  const baseLineDraw = safeInterpolate(frame, 16, 48, 0, 1);
+  const morphProgress = showFitted
+    ? spring({ frame: Math.max(0, frame - b1Start), fps, config: { damping: 18, stiffness: 70 } })
+    : 0;
+  const barsGrow = showBars
+    ? spring({ frame: Math.max(0, frame - b2Start), fps, config: { damping: 18, stiffness: 65 } })
+    : 0;
 
   const points = payload.points || [
     { x: 0.7, y: 9 }, { x: 1.1, y: 12 }, { x: 1.5, y: 18 }, { x: 2.2, y: 27 },
@@ -934,7 +960,14 @@ const DataStoryScene: React.FC<{
   ];
 
   const baseline = payload.baseline_line || { m: 0, b: 30, label: "the flat guess", color: "#9ca3af" };
-  const fitted = payload.fitted_line || { m: 5.3, b: 8.5, label: "our line", color: "#60a5fa" };
+  const fittedTarget = payload.fitted_line || { m: 5.3, b: 8.5, label: "our line", color: "#60a5fa" };
+  const liveFitted = {
+    m: baseline.m + (fittedTarget.m - baseline.m) * morphProgress,
+    b: baseline.b + (fittedTarget.b - baseline.b) * morphProgress,
+    label: morphProgress > 0.6 ? fittedTarget.label : "fitting...",
+    color: fittedTarget.color,
+  };
+  const liveLoss = Math.round(270 - (270 - 48) * morphProgress);
   const bars: number[] = payload.error_bars || [4, 12, 18, 25, 36, 64, 121, 169, 256, 441];
 
   return (
@@ -961,36 +994,35 @@ const DataStoryScene: React.FC<{
             yLabel={payload.y_label || "minutes"}
             line={baseline}
             callout={payload.baseline_callout || "loss 270"}
+            pointRevealProgress={pointReveal}
+            lineDrawProgress={baseLineDraw}
             width={490}
             height={680}
           />
         </div>
 
-        {/* Center: Fitted Line + Squared-Error Boxes */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "center",
-            opacity: showFitted ? safeInterpolate(fittedEnter, 0, 1, 0, 1) : 0.12,
-            transform: `translateY(${showFitted ? safeInterpolate(fittedEnter, 0, 1, 18, 0) : 18}px)`,
-          }}
-        >
+        {/* Center: Smoothly Rotating Line + Resizing Squared-Error Boxes */}
+        <div style={{ display: "flex", justifyContent: "center" }}>
           <ScatterPlot
             points={points}
             xMax={payload.x_max || 10}
             yMax={payload.y_max || 70}
             xLabel={payload.x_label || "distance (km)"}
             yLabel={payload.y_label || "minutes"}
-            line={fitted}
-            showErrorSquares={showFitted}
+            line={liveFitted}
+            showErrorSquares={true}
+            squareOpacity={safeInterpolate(frame, 20, 48, 0.35, 0.95)}
+            callout={showFitted ? `loss ${liveLoss}` : "loss 270"}
+            pointRevealProgress={pointReveal}
+            lineDrawProgress={baseLineDraw}
             width={490}
             height={680}
           />
         </div>
 
-        {/* Right: Annotated KaTeX Formula + Sorted Error Bars */}
+        {/* Right: Annotated KaTeX Formula + Growing Error Bars */}
         <div style={{ display: "flex", flexDirection: "column", gap: 24, alignItems: "center" }}>
-          <div style={{ opacity: showFormula ? 1 : 0.18 }}>
+          <div style={{ opacity: safeInterpolate(frame, 18, 45, 0.35, 1) }}>
             <AnnotatedFormula
               title={payload.formula_title || "Loss · mean squared error"}
               latex={payload.latex || String.raw`L(w, b) = \frac{1}{n}\sum (wx_i + b - y_i)^2`}
@@ -999,7 +1031,8 @@ const DataStoryScene: React.FC<{
                 { label: "prediction", color: "#60a5fa" },
                 { label: "actual", color: "#f59e0b" },
               ]}
-              resultLine={payload.result_line}
+              activeAnnotationIdx={bs.activeBeatIdx % 3}
+              resultLine={showFormula ? `MSE = ${liveLoss}` : undefined}
               width={600}
               style={style}
             />
@@ -1011,7 +1044,7 @@ const DataStoryScene: React.FC<{
               borderRadius: 16,
               backgroundColor: "#222428",
               border: `1.5px solid ${style.border_color}`,
-              opacity: showBars ? safeInterpolate(barsEnter, 0, 1, 0, 1) : 0.14,
+              opacity: safeInterpolate(frame, b2Start, b2Start + 20, 0.25, 1),
             }}
           >
             <BarSeries
@@ -1019,6 +1052,7 @@ const DataStoryScene: React.FC<{
               threshold={payload.bar_threshold || 270}
               thresholdLabel={payload.bar_threshold_label || "average = 270"}
               caption={payload.bar_caption || "each order's squared error"}
+              growProgress={Math.max(0.15, barsGrow)}
               width={550}
               height={220}
             />
