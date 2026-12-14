@@ -291,8 +291,9 @@ export const LayerCard: React.FC<{
 
 export const EditorialSpreadLayout: React.FC<{
   left?: React.ReactNode;
-  center: React.ReactNode;
+  center?: React.ReactNode;
   right?: React.ReactNode;
+  children?: React.ReactNode;
   leftTitle?: string;
   centerTitle?: string;
   rightTitle?: string;
@@ -305,6 +306,7 @@ export const EditorialSpreadLayout: React.FC<{
   left,
   center,
   right,
+  children,
   leftTitle,
   centerTitle,
   rightTitle,
@@ -369,7 +371,7 @@ export const EditorialSpreadLayout: React.FC<{
       {left && showConnectors && <FlowConnector label={connectorLeftLabel} />}
       <div style={{ ...panelStyle, borderColor: "rgba(245, 158, 11, 0.35)" }}>
         {centerTitle && <div style={titleStyle}>{centerTitle}</div>}
-        {center}
+        {center ?? children}
       </div>
       {right && showConnectors && <FlowConnector label={connectorRightLabel} />}
       {right && (
@@ -1102,8 +1104,8 @@ export const ScatterPlot: React.FC<{
   points,
   xMax = 10,
   yMax = 70,
-  xLabel = "distance (km)",
-  yLabel = "minutes",
+  xLabel = "x",
+  yLabel = "y",
   line,
   showErrorSquares = false,
   errorColor = "#8b5cf6",
