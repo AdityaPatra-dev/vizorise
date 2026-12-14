@@ -15,34 +15,44 @@ import re
 from src.audio.word_sync import SceneTimingTrack
 from src.config import (
     AnimationBeat,
+    CameraMoment,
     PersistentElement,
     SceneScript,
     SceneSpec,
     TopicKnowledgeBase,
     compute_content_hash,
 )
-from src.knowledge.researcher import ask_json
+from src.knowledge.researcher import StageValidationError, ask_json
 from src.llm.client import get_config
 
 DIRECTOR_SYSTEM_PROMPT = """You are the Creative Director for Vizorise, creating 3Blue1Brown / ZacharyLLM-grade visual explanations.
-Given a SceneScript and its exact indexed TTS words, design a SceneSpec with:
+Every single scene is 100% DYNAMICALLY GENERATED from scratch (there are NO pre-built scene templates or fallbacks—only background/font style tokens).
+Given a SceneScript and its exact indexed TTS words, design a richly populated, object-controlled SceneSpec:
 1. `title`: a crisp, descriptive 3-6 word title (never "Part 1" or "Part 2").
 2. `objective`: what the viewer should understand.
-3. `visual_metaphor`: the concrete visual story (NEVER default to generic square-box flowcharts!).
-4. `renderer`: "manim" (math, geometry, Q/K/V vector projections, physics, equations) or "remotion" (kinetic typography, matrices, comparisons, formula substitutions, quote cards).
-5. `archetype` (when renderer is "remotion"): pick the BEST fit and NEVER repeat the same archetype back-to-back:
-   - "custom_svg": bespoke custom-drawn visual scene (output JSON metadata only; code is generated in a later stage).
-   - "data_story": multi-panel synchronized scatter plot, squared-error boxes, formula, and bar chart.
-   - "animated_flowchart": data-driven system diagram with nodes, animated wires/packets, optional code panel, gauges, and table.
-   - "token_matrix_sim": causal token-by-token grid + bottom progress scrubber.
-   - "comparison_split": side-by-side Before vs After comparison cards with live metrics.
-   - "formula_substitution": symbolic equation + live plugged-in numbers + optimization pills.
-   - "editorial_quote": highlighted takeaway / paper-style quote card + kinetic emphasis.
-6. `visual_payload`: scene-specific structured data for that archetype (e.g., for `data_story`: `subtitle`, `points`, `baseline_line`, `fitted_line`, `baseline_callout`, `latex`, `annotations`, `error_bars`, `bar_threshold`; for `animated_flowchart`: `layout_mode`, `nodes`, `wires`, `code_lines`, `metrics`, `table`, `store`).
-7. `persistent_elements`: visual objects with stable `element_id`s that persist and transform across beats (and across consecutive scenes when `previous_scene_elements` are provided).
-8. `beats`: 5-7 tight, lively micro-beats (roughly 2-3 seconds each) anchored to exact `word_index_start` and `word_index_end` from the provided word list so visuals continuously react to narration.
+3. `visual_metaphor`: a clean, legible visual story that populates EVERY frame from frame 0 onward. NEVER try to draw `N > 20` literal boxes/tiles on screen—for large-N topics (e.g. 10,000 items), show a readable **8-12 item sample** with clear labels paired with a bar chart or counter for scale. Keep the EXACT entities, numbers, and scenario from `Narration`. ALGORITHMIC FIDELITY: when animating an algorithm or math step, model the **exact discrete rules** (e.g. in binary search, only ONE bound moves per step: `low = mid + 1` or `high = mid - 1`, discarding the rejected half while the other bound stays fixed—never converge `low` and `high` symmetrically to the middle).
+4. `renderer`: "manim" (continuous math, geometry, vector projections, calculus curves, physics) or "remotion" (dynamic custom React + SVG + charts + formulas + system diagrams).
+5. `archetype`: when `renderer` is "remotion", ALWAYS set `archetype` to `"custom_svg"`. When `renderer` is "manim", set `archetype` to `null`.
+6. `visual_payload`: scene-specific data/labels/numbers/equations/points needed to populate the screen (do NOT include background_color or font_family; those come from global style tokens).
+7. `persistent_elements`: 6-14 fine-grained visual objects (including tiny sub-objects like `metric_badge`, `highlight_ring`, `error_boxes`, `packet_1`, `axis_callout`, `cursor_marker`, etc.) with:
+   - `element_id`: unique ID
+   - `kind`: e.g., `"plot"`, `"node"`, `"wire"`, `"packet"`, `"equation"`, `"code"`, `"badge"`, `"grid"`, `"cursor"`, `"callout"`
+   - `label`: concise display text
+   - `zone`: spatial slot (`"top_left" | "top_right" | "left" | "center" | "right" | "bottom" | "full"`) so objects are cleanly arranged without overlap
+   - `parent_id`: optional parent `element_id` for tiny child objects
+   - `enter_word_index` & `exit_word_index`: exact word indices when the object enters and exits (remove non-required items when moving to a new concept!).
+8. `beats`: 6-10 tight, speaker-triggered micro-beats covering sequential, non-overlapping `word_index_start`..`word_index_end` ranges. Instead of blind camera zooming (which crops content), choreograph elements using `element_slots`:
+   - `"main"`: maximized in the center of the stage (what the speaker is explaining right now)
+   - `"dock_tl"` | `"dock_tr"` | `"dock_bl"` | `"dock_br"` | `"dock_top"` | `"dock_left"` | `"dock_right"`: minimized (`~0.45-0.62` scale) and docked to a corner/side as context when another element takes `"main"`
+   - `"hidden"`: cleanly removed when no longer needed
+   Each beat MUST specify:
+   - `active_elements`: elements visible/active in this beat
+   - `exit_elements`: elements to fade out/remove in this beat so non-required items are never left cluttering the frame
+   - `element_states`: per-object state (e.g. `"mounted"`, `"highlighted"`, `"moving"`, `"docked"`)
+   - `element_slots`: `{element_id: "main" | "dock_tl" | "dock_tr" | ... | "hidden"}` showing which object is maximized in `"main"` and which prior objects minimize to a corner
+   - `visual_intent`: exact visual change triggered when the speaker says the words in this range. NEVER put the entire word range on beat 1!
 
-CRITICAL: Output ONLY the single SceneSpec JSON object matching the schema below. Do NOT output package.json, file trees, or React/TSX/Python code (code is generated in the next stage); for "custom_svg", keep `visual_payload` as `{}` or short metadata.
+CRITICAL: Output ONLY the single SceneSpec JSON object matching the schema below. Do NOT output package.json, file trees, or React/TSX/Python code.
 
 Return ONLY valid JSON:
 {
@@ -50,81 +60,41 @@ Return ONLY valid JSON:
   "objective": "...",
   "visual_metaphor": "...",
   "renderer": "remotion",
-  "archetype": "comparison_split",
+  "archetype": "custom_svg",
   "visual_payload": {},
   "transition_in": "fade",
-  "transition_out": "camera_zoom",
+  "transition_out": "morph",
   "persistent_elements": [
-    {"element_id": "main_visual", "kind": "comparison", "label": "..."}
+    {"element_id": "main_array", "kind": "grid", "label": "...", "zone": "center", "enter_word_index": 0, "exit_word_index": null},
+    {"element_id": "formula_card", "kind": "equation", "label": "...", "zone": "center", "enter_word_index": 10, "exit_word_index": null}
   ],
   "beats": [
     {
       "beat_id": "b1",
       "word_index_start": 0,
-      "word_index_end": 12,
-      "active_elements": ["main_visual"],
-      "element_states": {"main_visual": "phase_1"},
-      "visual_intent": "..."
+      "word_index_end": 9,
+      "active_elements": ["main_array"],
+      "exit_elements": [],
+      "element_states": {"main_array": "mounted"},
+      "element_slots": {"main_array": "main"},
+      "visual_intent": "Triggered as speaker introduces the scenario: maximize main array in center"
+    },
+    {
+      "beat_id": "b2",
+      "word_index_start": 10,
+      "word_index_end": 18,
+      "active_elements": ["main_array", "formula_card"],
+      "exit_elements": [],
+      "element_states": {"main_array": "docked", "formula_card": "highlighted"},
+      "element_slots": {"main_array": "dock_tl", "formula_card": "main"},
+      "visual_intent": "Minimize array to top-left corner and maximize formula in main stage"
     }
   ]
 }"""
 
 
 def _format_indexed_words(track: SceneTimingTrack) -> str:
-    return " ".join(f"[{i}:{w.word}]" for i, w in enumerate(track.words))
-
-
-def _infer_remotion_archetype(script: SceneScript) -> tuple[str, dict]:
-    """Infer a distinct Remotion archetype and payload from narration if LLM omitted it."""
-    text = f"{script.title} {script.narration_script} {script.rough_visual_idea}".lower()
-    is_kv = "kv" in text and "cach" in text
-    if is_kv and any(k in text for k in ("gb", "mb", "layer", "4096", "tradeoff", "memory", "formula", "bytes", "quantization", "paged")):
-        return "formula_substitution", {
-            "subtitle": "Memory Footprint · 7B Model (FP16)",
-            "formula_sym": "KV Memory = 2 × L × H_kv × d_h × seq_len × bytes",
-            "formula_num": "2 × 32 × 32 × 128 × 4096 × 2B ≈ 2.1 GB (1.3 GB w/ GQA)",
-            "tags": ["INT8 / FP8 Quantization", "Sliding Window Attention", "PagedAttention (vLLM)"],
-        }
-    if any(k in text for k in ("quote", "paper", "research", "insight", "key takeaway")):
-        return "editorial_quote", {
-            "quote_text": script.narration_script,
-            "highlight_phrase": script.title,
-            "quote_source": script.title,
-        }
-    if any(k in text for k in ("vs", "versus", "before", "after", "compare", "tradeoff", "without")):
-        return "comparison_split", {
-            "subtitle": script.title,
-            "left_card": {
-                "badge": "BASELINE",
-                "title": "Unoptimized",
-                "metric": "Higher latency / cost",
-                "detail": script.rough_visual_idea or script.narration_script[:110],
-            },
-            "right_card": {
-                "badge": "OPTIMIZED",
-                "title": script.title,
-                "metric": "Bounded & predictable",
-                "detail": script.narration_script[110:220] or script.narration_script[:110],
-            },
-            "highlight_note": script.title,
-        }
-    return "animated_flowchart", {
-        "layout_mode": "pipeline",
-        "subtitle": script.title,
-        "steps": ["Input", "Process", "State"],
-        "nodes": [
-            {"id": "source", "kind": "users", "label": "Clients", "mount_beat": 0},
-            {"id": "router", "kind": "router", "label": script.title[:22], "mount_beat": 1},
-            {"id": "worker", "kind": "server", "label": "Service", "mount_beat": 2},
-            {"id": "store", "kind": "database", "label": "State Store", "mount_beat": 3},
-        ],
-        "wires": [
-            {"from": "source", "to": "router", "label": "request", "mount_beat": 1},
-            {"from": "router", "to": "worker", "label": "route", "mount_beat": 2},
-            {"from": "worker", "to": "store", "label": "update", "mount_beat": 3},
-        ],
-        "store": {"name": "state", "value": script.title[:28]},
-    }
+    return " ".join(f"[{i}:{w.word}@f{w.start_frame}]" for i, w in enumerate(track.words))
 
 
 def _resolve_beat_frames(
@@ -209,11 +179,54 @@ def _resolve_beat_frames(
                 start_frame=s_frame,
                 end_frame=e_frame,
                 active_elements=list(rb.get("active_elements", [])),
+                exit_elements=list(rb.get("exit_elements", [])),
                 element_states={str(k): str(v) for k, v in (rb.get("element_states") or {}).items()},
+                element_slots={str(k): str(v) for k, v in (rb.get("element_slots") or {}).items()},
+                element_positions={
+                    str(k): {
+                        str(pk): float(pv)
+                        for pk, pv in v.items()
+                        if isinstance(pv, (int, float)) or (isinstance(pv, str) and pv.replace(".", "", 1).lstrip("-").isdigit())
+                    }
+                    for k, v in (rb.get("element_positions") or {}).items()
+                    if isinstance(v, dict)
+                },
                 visual_intent=str(rb.get("visual_intent", "")),
             )
         )
     return resolved
+
+
+def _resolve_camera_moments(
+    raw_moments: list[dict],
+    track: SceneTimingTrack,
+) -> list[CameraMoment]:
+    """Anchor LLM camera moments to exact TTS frame boundaries."""
+    total_words = len(track.words)
+    total_frames = max(30, track.total_frames or 30)
+    moments: list[CameraMoment] = []
+    for rm in raw_moments:
+        if not isinstance(rm, dict):
+            continue
+        if "frame" in rm and rm["frame"] is not None:
+            frame = max(0, min(total_frames - 1, int(rm["frame"])))
+        elif total_words > 0:
+            w_idx = max(0, min(total_words - 1, int(rm.get("word_index", 0))))
+            frame = max(0, min(total_frames - 1, track.words[w_idx].start_frame or 0))
+        else:
+            frame = 0
+        moments.append(
+            CameraMoment(
+                frame=frame,
+                scale=max(0.95, min(1.14, float(rm.get("scale", 1.0)))),
+                translate_x=max(-100.0, min(100.0, float(rm.get("translate_x", 0.0)))),
+                translate_y=max(-80.0, min(80.0, float(rm.get("translate_y", 0.0)))),
+                focus_element=rm.get("focus_element"),
+                intent=str(rm.get("intent", "")),
+            )
+        )
+    moments.sort(key=lambda m: m.frame)
+    return moments
 
 
 async def direct_scene(
@@ -229,7 +242,7 @@ async def direct_scene(
     narration_hash = compute_content_hash(script.narration_script)
 
     if not cfg.api_key or cfg.api_key == "your-api-key-here":
-        return _offline_scene_spec(script, timing_track, total_frames, narration_hash)
+        raise StageValidationError("LLM_API_KEY is not configured; cannot direct dynamic scene.")
 
     prev_context = ""
     if prev_scene_spec:
@@ -244,6 +257,8 @@ async def direct_scene(
         f"Topic: {kb.topic}\n"
         f"Scene ID: {script.scene_id}\n"
         f"Title: {script.title}\n"
+        f"Narration: {script.narration_script}\n"
+        f"Visual Cues: {script.visual_cues}\n"
         f"Rough Visual Idea: {script.rough_visual_idea}\n"
         f"Preferred Renderer: {script.preferred_renderer or 'auto'}\n"
         f"Total Frames ({timing_track.fps}fps): {total_frames}\n"
@@ -257,16 +272,40 @@ async def direct_scene(
         system_prompt=DIRECTOR_SYSTEM_PROMPT,
         temperature=0.35,
     )
-    if not data.get("beats") or not data.get("visual_metaphor"):
-        data = await ask_json(
+    if isinstance(data.get("scene_spec"), dict):
+        data = data["scene_spec"]
+    elif isinstance(data.get("SceneSpec"), dict):
+        data = data["SceneSpec"]
+    for attempt in range(2):
+        raw_beats = data.get("beats") or []
+        total_words = len(timing_track.words)
+        first_hogs_all = (
+            len(raw_beats) >= 2
+            and total_words > 0
+            and int(raw_beats[0].get("word_index_start", 0)) == 0
+            and int(raw_beats[0].get("word_index_end", total_words - 1)) >= max(1, int(total_words * 0.65))
+        )
+        if raw_beats and data.get("visual_metaphor") and not first_hogs_all:
+            break
+        retry_data = await ask_json(
             prompt=(
                 f"{prompt}\n\nIMPORTANT: Return ONLY a valid JSON object with top-level keys "
                 '"title", "objective", "visual_metaphor", "renderer", "archetype", '
-                '"visual_payload", "persistent_elements", and a non-empty "beats" array.'
+                '"visual_payload", "persistent_elements", "camera_moments", and a non-empty "beats" array. '
+                "Each beat MUST cover a distinct sequential subset of word_index_start..word_index_end "
+                "(do NOT put >=65% of words on beat 1!)."
             ),
             system_prompt=DIRECTOR_SYSTEM_PROMPT,
             temperature=0.2,
         )
+        if isinstance(retry_data.get("scene_spec"), dict):
+            retry_data = retry_data["scene_spec"]
+        elif isinstance(retry_data.get("SceneSpec"), dict):
+            retry_data = retry_data["SceneSpec"]
+        if retry_data.get("beats") and retry_data.get("visual_metaphor"):
+            data = retry_data
+    if not data.get("beats") or not data.get("visual_metaphor"):
+        raise StageValidationError(f"Creative Director returned incomplete SceneSpec for {script.scene_id!r}")
     persistent = [
         PersistentElement(**pe)
         for pe in data.get("persistent_elements", [])
@@ -275,57 +314,21 @@ async def direct_scene(
     beats = _resolve_beat_frames(
         data.get("beats", []), timing_track, segment_id=script.scene_id
     )
+    camera_moments = _resolve_camera_moments(
+        data.get("camera_moments", []), timing_track
+    )
     renderer = data.get("renderer") or script.preferred_renderer or "remotion"
     if renderer not in ("manim", "remotion"):
         renderer = "remotion"
 
-    inferred_arch, inferred_payload = _infer_remotion_archetype(script)
-    degraded_reason: str | None = None
-    if not data.get("archetype") and renderer == "remotion":
-        degraded_reason = "Director omitted archetype; routed to custom_svg bespoke scene"
-    elif renderer == "remotion" and not data.get("visual_payload") and data.get("archetype") not in ("custom_svg",):
-        degraded_reason = "Director omitted visual_payload; used topic-grounded fallback"
-
-    archetype = data.get("archetype") or ("custom_svg" if renderer == "remotion" else None)
-    valid_archetypes = {
-        "custom_svg",
-        "data_story",
-        "animated_flowchart",
-        "token_matrix_sim",
-        "comparison_split",
-        "formula_substitution",
-        "editorial_quote",
-    }
-    if renderer == "remotion" and archetype not in valid_archetypes:
-        degraded_reason = f"Unknown archetype {archetype!r}; routed to custom_svg bespoke scene"
-        archetype = "custom_svg"
-    if renderer == "remotion" and archetype == prev_archetype and archetype not in ("custom_svg", "animated_flowchart"):
-        cycle = ["animated_flowchart", "comparison_split", "editorial_quote", "formula_substitution"]
-        archetype = next((a for a in cycle if a != prev_archetype), "animated_flowchart")
-        if not data.get("visual_payload"):
-            _, inferred_payload = _infer_remotion_archetype(
-                SceneScript(
-                    scene_id=script.scene_id,
-                    order=script.order,
-                    title=script.title,
-                    narration_script=script.narration_script + (
-                        " vs compare" if archetype == "comparison_split"
-                        else " quote insight" if archetype == "editorial_quote"
-                        else " memory bytes" if archetype == "formula_substitution"
-                        else ""
-                    ),
-                    rough_visual_idea=script.rough_visual_idea,
-                )
-            )
+    archetype = "custom_svg" if renderer == "remotion" else None
     raw_vp = data.get("visual_payload")
     if isinstance(raw_vp, list):
         raw_vp = {"items": raw_vp}
     elif not isinstance(raw_vp, dict):
-        raw_vp = None
-    visual_payload = raw_vp or (inferred_payload if renderer == "remotion" else {})
+        raw_vp = {}
+    visual_payload = raw_vp
     title = str(data.get("title") or script.title)
-    if title.lower().startswith("part ") and len(title) <= 8:
-        title = inferred_payload.get("subtitle", script.title)
 
     t_in = data.get("transition_in", "fade")
     if t_in not in ("cut", "camera_zoom", "morph", "fade"):
@@ -345,85 +348,11 @@ async def direct_scene(
         transition_in=t_in,
         transition_out=t_out,
         persistent_elements=persistent,
+        camera_moments=camera_moments,
         duration_frames=total_frames,
         fps=timing_track.fps,
         narration_hash=narration_hash,
         beats=beats,
-        render_status="DEGRADED" if degraded_reason else "SUCCESS",
-        degraded_reason=degraded_reason,
-    )
-
-
-def _offline_scene_spec(
-    script: SceneScript,
-    track: SceneTimingTrack,
-    total_frames: int,
-    narration_hash: str,
-) -> SceneSpec:
-    """Deterministic SceneSpec splitting sentences into word-indexed AnimationBeats."""
-    n_words = max(1, len(track.words))
-    mid = max(0, n_words // 2 - 1)
-    if script.preferred_renderer == "manim":
-        elements = [
-            PersistentElement(element_id="qkv_matrices", kind="matrix", label="Q K V Matrices"),
-            PersistentElement(element_id="kv_formula", kind="equation", label="KV Cache Memory"),
-        ]
-        raw_beats = [
-            {
-                "beat_id": "b1",
-                "word_index_start": 0,
-                "word_index_end": mid,
-                "active_elements": ["qkv_matrices"],
-                "element_states": {"qkv_matrices": "cache_locked"},
-                "visual_intent": "Show past Key and Value slices locked in cache while only new Query projects.",
-            },
-            {
-                "beat_id": "b2",
-                "word_index_start": min(n_words - 1, mid + 1),
-                "word_index_end": n_words - 1,
-                "active_elements": ["qkv_matrices", "kv_formula"],
-                "element_states": {"qkv_matrices": "shrunk", "kv_formula": "substituted"},
-                "visual_intent": "Transform cached K/V dimensions into the 2 * L * H_kv * d_h * bytes equation with live values.",
-            },
-        ]
-    else:
-        elements = [
-            PersistentElement(element_id="hook_title", kind="text_callout", label=script.title),
-            PersistentElement(element_id="token_grid", kind="matrix", label="Token Recomputation Grid"),
-        ]
-        raw_beats = [
-            {
-                "beat_id": "b1",
-                "word_index_start": 0,
-                "word_index_end": mid,
-                "active_elements": ["hook_title", "token_grid"],
-                "element_states": {"token_grid": "growing_redundant"},
-                "visual_intent": "Kinetic headline with amber highlight transitioning into token matrix recomputing past K/V rows.",
-            },
-            {
-                "beat_id": "b2",
-                "word_index_start": min(n_words - 1, mid + 1),
-                "word_index_end": n_words - 1,
-                "active_elements": ["token_grid"],
-                "element_states": {"token_grid": "wasted_compute_highlighted"},
-                "visual_intent": "Zoom into redundant amber cells to emphasize O(N^2) wasted compute.",
-            },
-        ]
-
-    beats = _resolve_beat_frames(raw_beats, track, segment_id=script.scene_id)
-    return SceneSpec(
-        scene_id=script.scene_id,
-        title=script.title,
-        objective=script.title,
-        visual_metaphor=script.rough_visual_idea,
-        renderer=script.preferred_renderer or "remotion",
-        transition_in="fade",
-        transition_out="camera_zoom",
-        persistent_elements=elements,
-        duration_frames=total_frames,
-        fps=track.fps,
-        narration_hash=narration_hash,
-        beats=beats,
-        render_status="DEGRADED",
-        degraded_reason="Offline/no-API-key fallback",
+        render_status="SUCCESS",
+        degraded_reason=None,
     )

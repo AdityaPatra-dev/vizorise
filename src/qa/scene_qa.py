@@ -44,9 +44,27 @@ def audit_scene_spec(spec: SceneSpec) -> list[str]:
         for el in beat.active_elements:
             if known_ids and el not in known_ids:
                 errors.append(f"Beat {beat.beat_id} references unknown element {el!r}")
+        for el in beat.exit_elements:
+            if known_ids and el not in known_ids:
+                errors.append(f"Beat {beat.beat_id} exits unknown element {el!r}")
         if idx > 0 and beat.start_frame <= spec.beats[idx - 1].end_frame:
             errors.append(f"Beat {beat.beat_id} overlaps previous beat")
+    for m_idx, moment in enumerate(spec.camera_moments):
+        if moment.frame >= spec.duration_frames:
+            errors.append(
+                f"CameraMoment {m_idx} frame {moment.frame} >= duration_frames {spec.duration_frames}"
+            )
     return errors
+
+
+def check_frame_visual_density(frame_path: Path, bg_rgb: tuple[int, int, int] = (30, 30, 30), tol: int = 6) -> float:
+    """Return the fraction (0.0..1.0) of non-background pixels in a rendered PNG."""
+    from PIL import Image
+    import numpy as np
+
+    arr = np.asarray(Image.open(frame_path).convert("RGB"), dtype=np.int16)
+    diff = np.abs(arr - np.array(bg_rgb, dtype=np.int16)).max(axis=2)
+    return float((diff > tol).mean())
 
 
 def extract_sample_keyframes(mp4_path: Path, out_dir: Path, count: int = 3) -> list[Path]:
@@ -107,8 +125,15 @@ def verify_rendered_scene(
     keyframes = extract_sample_keyframes(muxed_mp4, scene_dir / "keyframes", count=3)
     if len(keyframes) < 2:
         media_errors.append("Failed to extract representative keyframes from rendered MP4")
-    elif keyframes[0].read_bytes() == keyframes[-1].read_bytes():
-        visual_warnings.append("Sampled keyframes are byte-identical (possible frozen scene)")
+    elif len({k.read_bytes() for k in keyframes}) == 1:
+        media_errors.append("All sampled keyframes are byte-identical (frozen or blank scene)")
+    else:
+        for kf in keyframes:
+            density = check_frame_visual_density(kf)
+            if density < 0.015:
+                media_errors.append(
+                    f"Keyframe {kf.name} is nearly empty ({density * 100:.1f}% non-background pixels)"
+                )
 
     if spec.render_status == "DEGRADED":
         visual_warnings.append(f"DEGRADED render: {spec.degraded_reason or 'fallback used'}")
