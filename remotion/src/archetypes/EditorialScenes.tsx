@@ -137,7 +137,7 @@ const TokenMatrixSim: React.FC<{
 }> = ({ style, payload, beatStartFrame, zoomedIn }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const tokens = ["The", "cat", "sat", "on", "the", "mat", "because", "it"];
+  const tokens: string[] = payload.tokens || payload.items || ["Step 1", "Step 2", "Step 3", "Step 4", "Step 5", "Step 6"];
   const localFrame = Math.max(0, frame - beatStartFrame);
   const activeStep = Math.min(
     tokens.length,
@@ -160,7 +160,7 @@ const TokenMatrixSim: React.FC<{
             textTransform: "uppercase",
           }}
         >
-          {payload.subtitle || "Autoregressive Decoding · Without KV Cache"}
+          {payload.subtitle || "Sequential Processing"}
         </span>
         <span
           style={{
@@ -173,7 +173,7 @@ const TokenMatrixSim: React.FC<{
             color: zoomedIn ? style.accent_primary : style.text_primary,
           }}
         >
-          {zoomedIn ? "O(N²) redundant K/V projections" : `token ${activeStep} / ${tokens.length}`}
+          {zoomedIn ? (payload.zoom_badge || "Quadratic Growth O(N²)") : `step ${activeStep} / ${tokens.length}`}
         </span>
       </div>
 
@@ -311,7 +311,7 @@ const FormulaSubstitution: React.FC<{
             lineHeight: 1.15,
           }}
         >
-          {payload.title || "KV Cache Memory Footprint"}
+          {payload.title || "Formula Breakdown"}
         </div>
         <div
           style={{
@@ -322,7 +322,7 @@ const FormulaSubstitution: React.FC<{
             letterSpacing: "0.06em",
           }}
         >
-          {payload.subtitle || "Memory Tradeoff · 7B Model (FP16)"}
+          {payload.subtitle || "Symbolic & Numerical Substitution"}
         </div>
 
         {/* Symbolic equation card */}
@@ -338,7 +338,7 @@ const FormulaSubstitution: React.FC<{
           }}
         >
           <div style={{ fontFamily: style.font_mono, fontSize: 38, color: style.text_primary }}>
-            {payload.formula_sym || "KV Memory = 2 × L × H_kv × d_h × seq_len × bytes"}
+            {payload.formula_sym || "y = f(x)"}
           </div>
 
           <div
@@ -359,7 +359,7 @@ const FormulaSubstitution: React.FC<{
               transform: `translateY(${frame >= b1 ? interpolate(numReveal, [0, 1], [16, 0]) : 0}px)`,
             }}
           >
-            {payload.formula_num || "2 × 32 × 32 × 128 × 4096 × 2B ≈ 2.1 GB (1.3 GB w/ GQA)"}
+            {payload.formula_num || "Substituted Values"}
           </div>
         </div>
 
@@ -407,28 +407,28 @@ const FormulaSubstitution: React.FC<{
           gap: 22,
         }}
       >
-        <LegendPill label="HBM Budget" color={style.accent_primary} active />
+        <LegendPill label={payload.panel_badge || "Impact"} color={style.accent_primary} active />
         <HatchedBar
-          label="Full KV (MHA)"
-          valueLabel="2.1 GB"
-          subCaption="4096 ctx · FP16"
-          fillRatio={0.88}
+          label={payload.bar_1_label || "Baseline"}
+          valueLabel={payload.bar_1_value || "High"}
+          subCaption={payload.bar_1_sub || "before optimization"}
+          fillRatio={0.86 * safeInterpolate(frame, 0, 45, 0.2, 1)}
           color={style.semantic_palette.k || "#a855f7"}
           maxWidth={360}
         />
         <HatchedBar
-          label="Grouped Query (GQA)"
-          valueLabel="1.3 GB"
-          subCaption="8 KV heads · -38%"
-          fillRatio={0.54}
+          label={payload.bar_2_label || "Optimized"}
+          valueLabel={payload.bar_2_value || "Low"}
+          subCaption={payload.bar_2_sub || "after optimization"}
+          fillRatio={0.44 * safeInterpolate(frame, b1, b1 + 35, 0.2, 1)}
           color={style.semantic_palette.v || "#22c55e"}
           maxWidth={360}
         />
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <span style={{ fontFamily: style.font_mono, fontSize: 16, color: style.text_muted }}>
-            ACTIVE CACHE PAGES
+            {payload.grid_label || "ACTIVE UNITS"}
           </span>
-          <UnitGrid total={36} active={frame >= b1 ? 26 : 10} columns={12} color={style.accent_primary} size={18} />
+          <UnitGrid total={36} active={Math.round(safeInterpolate(frame, 0, b1 + 40, 6, 28))} columns={12} color={style.accent_primary} size={18} />
         </div>
       </div>
     </div>
