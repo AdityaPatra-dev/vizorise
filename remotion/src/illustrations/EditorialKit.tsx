@@ -1067,15 +1067,26 @@ export const AnnotatedFormula: React.FC<{
   width?: number;
   style?: any;
 }> = ({ title, latex, annotations = [], activeAnnotationIdx, resultLine, width = 580, style = DEFAULT_STYLE }) => {
+  const { cleanLatex, noteText } = React.useMemo(() => {
+    const raw = String(latex || "").trim();
+    const m = raw.match(/^(.+?)\s+(where|for|when|with)\s+(.+)$/i);
+    if (m) {
+      return { cleanLatex: m[1].trim(), noteText: `${m[2]} ${m[3]}`.trim() };
+    }
+    return { cleanLatex: raw, noteText: "" };
+  }, [latex]);
+
   const html = React.useMemo(
-    () => katex.renderToString(latex, { throwOnError: false, displayMode: true }),
-    [latex]
+    () => katex.renderToString(cleanLatex, { throwOnError: false, displayMode: true }),
+    [cleanLatex]
   );
 
   return (
     <div
       style={{
         width,
+        maxWidth: "100%",
+        overflow: "hidden",
         padding: "22px 28px",
         borderRadius: 16,
         backgroundColor: "#222428",
@@ -1100,9 +1111,26 @@ export const AnnotatedFormula: React.FC<{
         </div>
       )}
       <div
-        style={{ fontSize: 32, color: style.text_primary, padding: "4px 0" }}
+        style={{
+          fontSize: cleanLatex.length > 26 ? 24 : 30,
+          color: style.text_primary,
+          padding: "4px 0",
+          overflowWrap: "break-word",
+        }}
         dangerouslySetInnerHTML={{ __html: html }}
       />
+      {noteText && (
+        <div
+          style={{
+            fontFamily: style.font_serif || "Georgia, serif",
+            fontSize: 16,
+            color: style.text_muted,
+            lineHeight: 1.35,
+          }}
+        >
+          {noteText}
+        </div>
+      )}
       {annotations.length > 0 && (
         <div style={{ display: "flex", justifyContent: "space-around", gap: 12 }}>
           {annotations.map((a, idx) => {

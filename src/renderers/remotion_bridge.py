@@ -74,8 +74,9 @@ RULES:
 3. ALWAYS wrap in `<EditorialBackdrop title={props.title} badge={props.objective} progress={frame / Math.max(1, props.duration_frames)} style={theme}><CameraViewport>...</CameraViewport></EditorialBackdrop>`.
 4. STAGE CHOREOGRAPHY: Put each major block directly inside `<StageSlot keyframes={...}>` (NEVER wrap `<StageSlot>` children in `<AbsoluteFill>`!). NEVER put two `<StageSlot>`s in the same slot (`"main"` or same `"dock_*"`) at overlapping frames. When `"main"` holds wide side-by-side cards (`CodeWindow` + `AnnotatedFormula`/`DataTableCard`), dock earlier visuals to `"dock_tl"`/`"dock_tr"` (or `"hidden"`)—never `"dock_bl"`/`"dock_br"` over `main`.
 5. EXPLICIT SVG SIZE & LEGIBILITY: Every `<svg>` MUST have explicit numeric `width` and `height` matching `viewBox` (e.g. `<svg width={1080} height={380} viewBox="0 0 1080 380">`, `<svg width={280} height={80} viewBox="0 0 280 80">`). Use horizontal layouts with 8-14 labeled elements and staggered pointer `y` offsets (`low` above, `mid` below, `high` above) so labels never collide.
-6. DARK PALETTE & SYNC: `#1e1e1e` bg, `#222428` cards, `#f3f4f6` text, `#f59e0b` amber active, `#60a5fa` blue, `#22c55e` green, `#8b5cf6` purple. Always use `safeInterpolate(frame, s, e, a, b)`. Frame 0 must already show the main visual anchor.
-7. VALID JSX & STRICT TS: Escape `<` and `>` in JSX text as `{'<'}` / `{'>'}`. Close every JSX tag. ALWAYS type `.map`/`.filter` callback params (`.map((v: any, i: number) => ...)`). Prefer `ArrayTape` / `DivideTree` + `CodeWindow` / `DataTableCard` / `AnnotatedFormula` inside a rich `"main"` flex layout rather than `UnitGrid` of blank squares!"""
+6. DARK PALETTE & SYNC: `#1e1e1e` bg, `#222428` cards, `#f3f4f6` text, `#f59e0b` amber active, `#60a5fa` blue, `#22c55e` green, `#8b5cf6` purple. Always use `safeInterpolate(frame, s, e, a, b)`. Frame 0 must already show the main visual anchor, AND visuals MUST visibly progress over `frame`! When `payload.steps` exists, compute `stepIdx = Math.min(steps.length - 1, Math.floor((frame / Math.max(1, props.duration_frames)) * steps.length))` and update `ArrayTape` / `BarSeries` / `StepperPills` / `CodeWindow.activeLine` dynamically across `frame`.
+7. VALID JSX & STRICT TS: Escape `<` and `>` in JSX text as `{'<'}` / `{'>'}`. Close every JSX tag. ALWAYS type `.map`/`.filter` callback params (`.map((v: any, i: number) => ...)`). Prefer `ArrayTape` / `DivideTree` + `CodeWindow` / `DataTableCard` / `AnnotatedFormula` inside a rich `"main"` flex layout rather than `ScatterPlot` or blank `UnitGrid` squares!
+8. CLEAN MATH & NO CLIPPING: Pass ONLY pure short math (<= 36 chars, e.g. `T(n) = 2T(n/2) + O(n)`) to `AnnotatedFormula.latex` — NEVER pass English sentences/prose into `latex`."""
 
 
 def _check_stage_slot_collisions(tsx_code: str, duration_frames: int) -> Optional[str]:
@@ -268,7 +269,13 @@ async def _generate_verified_custom_tsx(
 
     try:
         tsx_code = _sanitize_tsx(_strip_tsx_fences(
-            await simple_prompt(prompt=prompt, system_prompt=CUSTOM_TSX_SYSTEM_PROMPT, model=cfg.code_model, temperature=0.35, max_tokens=1800)
+            await simple_prompt(
+                prompt=prompt,
+                system_prompt=CUSTOM_TSX_SYSTEM_PROMPT,
+                model=cfg.code_model,
+                temperature=0.35,
+                max_tokens=1600,
+            )
         ))
     except Exception as exc:
         print(f"⚠ [custom_svg] LLM call failed: {exc}")
@@ -304,14 +311,14 @@ async def _generate_verified_custom_tsx(
                 )
                 try:
                     tsx_code = _strip_tsx_fences(
-                        await simple_prompt(prompt=concise_prompt, system_prompt=CUSTOM_TSX_SYSTEM_PROMPT, model=cfg.code_model, temperature=0.35, max_tokens=1600)
+                        await simple_prompt(prompt=concise_prompt, system_prompt=CUSTOM_TSX_SYSTEM_PROMPT, model=cfg.code_model, temperature=0.35, max_tokens=1000)
                     )
                 except Exception:
                     break
             elif tsc_err == prev_tsc_err:
                 try:
                     tsx_code = _strip_tsx_fences(
-                        await simple_prompt(prompt=prompt, system_prompt=CUSTOM_TSX_SYSTEM_PROMPT, model=cfg.code_model, temperature=0.45, max_tokens=1800)
+                        await simple_prompt(prompt=prompt, system_prompt=CUSTOM_TSX_SYSTEM_PROMPT, model=cfg.code_model, temperature=0.45, max_tokens=1100)
                     )
                 except Exception:
                     break
