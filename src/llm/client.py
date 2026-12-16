@@ -37,6 +37,7 @@ class LLMConfig:
 
     # Optional work-specific model overrides (fall back to LLM_MODEL when unset)
     code_model: Optional[str] = os.getenv("CODE_MODEL") or None
+    svg_model: Optional[str] = os.getenv("SVG_MODEL") or None
     storyboard_model: Optional[str] = os.getenv("STORYBOARD_MODEL") or None
 
     # VLM (vision-language model) — optional, falls back to LLM settings
@@ -50,8 +51,9 @@ class LLMConfig:
     retry_base_delay: float = float(os.getenv("LLM_RETRY_BASE_DELAY", "1.0"))
     retry_max_delay: float = float(os.getenv("LLM_RETRY_MAX_DELAY", "60.0"))
 
-    # Timeout
-    timeout: float = float(os.getenv("LLM_TIMEOUT", "120.0"))
+    # Timeout & pacing
+    timeout: float = float(os.getenv("LLM_TIMEOUT", "45.0"))
+    request_delay: float = float(os.getenv("LLM_REQUEST_DELAY", "0.8"))
 
     # Fallback chain (comma-separated models tried in order if primary fails)
     fallback_models: list[str] = None  # type: ignore[assignment]
@@ -98,19 +100,24 @@ def get_semaphore() -> asyncio.Semaphore:
 def is_retryable_error(error: Exception) -> bool:
     """Check if an error is retryable (rate limit, server error, timeout)."""
     error_str = str(error).lower()
-    # FreeLLMAPI cooldowns ("9 keys are paused...") last minutes; skip straight to fallback model
-    if "keys are paused" in error_str or "key is paused" in error_str:
+    # FreeLLMAPI cooldowns, dead routes (502/unsupported), and upstream timeouts:
+    # skip retrying the same upstream and fail over immediately to the next fallback model.
+    if any(tok in error_str for tok in (
+        "keys are paused",
+        "key is paused",
+        "unsupported",
+        "502",
+        "timeout",
+        "timed out",
+        "connect",
+    )):
         return False
     if "rate limit" in error_str or "429" in error_str:
         return True
-    if any(code in error_str for code in ["500", "502", "503", "504"]):
-        return True
-    if "timeout" in error_str or "timed out" in error_str:
-        return True
-    if "connection" in error_str or "connect" in error_str:
+    if any(code in error_str for code in ["500", "503", "504"]):
         return True
     status = getattr(error, "status_code", None)
-    if isinstance(status, int) and (status == 429 or 500 <= status < 600):
+    if isinstance(status, int) and (status == 429 or status in (500, 503, 504)):
         return True
     return False
 
@@ -153,9 +160,14 @@ async def call_with_retry(
 
 @asynccontextmanager
 async def concurrency_limit():
-    """Context manager to limit concurrent LLM calls."""
+    """Context manager to limit concurrent LLM calls and pace requests."""
     async with get_semaphore():
-        yield
+        try:
+            yield
+        finally:
+            delay = get_config().request_delay
+            if delay > 0:
+                await asyncio.sleep(delay)
 
 
 async def chat_completion(
