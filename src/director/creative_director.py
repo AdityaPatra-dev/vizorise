@@ -25,36 +25,19 @@ from src.config import (
 from src.knowledge.researcher import StageValidationError, ask_json
 from src.llm.client import get_config
 
-DIRECTOR_SYSTEM_PROMPT = """You are the Creative Director for Vizorise, creating 3Blue1Brown / ZacharyLLM-grade visual explanations.
-Every single scene is 100% DYNAMICALLY GENERATED from scratch (there are NO pre-built scene templates or fallbacks—only background/font style tokens).
-Given a SceneScript and its exact indexed TTS words, design a richly populated, object-controlled SceneSpec:
-1. `title`: a crisp, descriptive 3-6 word title (never "Part 1" or "Part 2").
-2. `objective`: what the viewer should understand.
-3. `visual_metaphor`: a clean, legible visual story that populates EVERY frame from frame 0 onward. NEVER try to draw `N > 20` literal boxes/tiles on screen—for large-N topics (e.g. 10,000 items), show a readable **8-12 item sample** with clear labels paired with a bar chart or counter for scale. Keep the EXACT entities, numbers, and scenario from `Narration`. ALGORITHMIC FIDELITY: when animating an algorithm or math step, model the **exact discrete rules** (e.g. in binary search, only ONE bound moves per step: `low = mid + 1` or `high = mid - 1`, discarding the rejected half while the other bound stays fixed—never converge `low` and `high` symmetrically to the middle).
-4. `renderer`: "manim" (continuous math, geometry, vector projections, calculus curves, physics) or "remotion" (dynamic custom React + SVG + charts + formulas + system diagrams).
-5. `archetype`: when `renderer` is "remotion", ALWAYS set `archetype` to `"custom_svg"`. When `renderer` is "manim", set `archetype` to `null`.
-6. `visual_payload`: scene-specific data/labels/numbers/equations/points needed to populate the screen (do NOT include background_color or font_family; those come from global style tokens).
-7. `persistent_elements`: 6-14 fine-grained visual objects (including tiny sub-objects like `metric_badge`, `highlight_ring`, `error_boxes`, `packet_1`, `axis_callout`, `cursor_marker`, etc.) with:
-   - `element_id`: unique ID
-   - `kind`: e.g., `"plot"`, `"node"`, `"wire"`, `"packet"`, `"equation"`, `"code"`, `"badge"`, `"grid"`, `"cursor"`, `"callout"`
-   - `label`: concise display text
-   - `zone`: spatial slot (`"top_left" | "top_right" | "left" | "center" | "right" | "bottom" | "full"`) so objects are cleanly arranged without overlap
-   - `parent_id`: optional parent `element_id` for tiny child objects
-   - `enter_word_index` & `exit_word_index`: exact word indices when the object enters and exits (remove non-required items when moving to a new concept!).
-8. `beats`: 6-10 tight, speaker-triggered micro-beats covering sequential, non-overlapping `word_index_start`..`word_index_end` ranges. Instead of blind camera zooming (which crops content), choreograph elements using `element_slots`:
-   - `"main"`: maximized in the center of the stage (what the speaker is explaining right now)
-   - `"dock_tl"` | `"dock_tr"` | `"dock_bl"` | `"dock_br"` | `"dock_top"` | `"dock_left"` | `"dock_right"`: minimized (`~0.45-0.62` scale) and docked to a corner/side as context when another element takes `"main"`
-   - `"hidden"`: cleanly removed when no longer needed
-   Each beat MUST specify:
-   - `active_elements`: elements visible/active in this beat
-   - `exit_elements`: elements to fade out/remove in this beat so non-required items are never left cluttering the frame
-   - `element_states`: per-object state (e.g. `"mounted"`, `"highlighted"`, `"moving"`, `"docked"`)
-   - `element_slots`: `{element_id: "main" | "dock_tl" | "dock_tr" | ... | "hidden"}` showing which object is maximized in `"main"` and which prior objects minimize to a corner
-   - `visual_intent`: exact visual change triggered when the speaker says the words in this range. NEVER put the entire word range on beat 1!
+DIRECTOR_SYSTEM_PROMPT = """You are the Creative Director for Vizorise, designing 3Blue1Brown / ZacharyLLM-grade visual teaching scenes.
+Every scene is 100% dynamically generated (NO templates/fallbacks). You are teaching a student visually: NEVER leave 75% of the screen blank!
 
-CRITICAL: Output ONLY the single SceneSpec JSON object matching the schema below. Do NOT output package.json, file trees, or React/TSX/Python code.
+RULES:
+1. `title`: crisp 3-6 word teaching title (never "Part 1").
+2. `objective`: exact takeaway the student learns.
+3. `visual_metaphor`: rich, legible visual story populated from frame 0. ALWAYS reuse the Locked Running Example's exact numbers across scenes (never invent a different dataset!). Pair the primary visual (array/tree/plot/diagram) with a live explanatory anchor (`CodeWindow`, `DataTableCard` step trace, or `AnnotatedFormula`) so the stage feels rich and educational. ALGORITHMIC FIDELITY: model exact discrete rules.
+4. `renderer`: `"remotion"` (with `archetype: "custom_svg"`) or `"manim"` (`archetype: null`).
+5. `visual_payload`: concrete data, exact `array`/`values` from the Running Example, a `steps` list of exact state transitions (e.g. `[{ "label": "...", "array": [...], "pointers": [...], "note": "..." }]`), `code_lines`, and `equations`.
+6. `persistent_elements` (4-8 cohesive objects, never 15 tiny fragments): each has `element_id`, `kind` (`plot|grid|code|equation|badge|table|callout`), `label`, `zone`, `enter_word_index`, `exit_word_index`.
+7. `beats` (4-6 sequential, non-overlapping `word_index_start`..`word_index_end` teaching steps): choreograph with `element_slots` (`"main"` for current focus, `"dock_tl"|"dock_tr"|"dock_bl"|"dock_br"|"dock_left"|"dock_right"` for prior context, `"hidden"` when finished—never blind-zoom off-screen!). Include `active_elements`, `exit_elements`, `element_states`, `element_slots`, `visual_intent`. Never put the entire word range on beat 1.
 
-Return ONLY valid JSON:
+Output ONLY the single SceneSpec JSON object matching this schema:
 {
   "title": "...",
   "objective": "...",
@@ -264,6 +247,7 @@ async def direct_scene(
         f"Total Frames ({timing_track.fps}fps): {total_frames}\n"
         f"{prev_context}\n"
         f"Indexed Words:\n{_format_indexed_words(timing_track)}\n\n"
+        f"Locked Running Example (MUST use these exact numbers): {kb.running_example}\n"
         f"Relevant Equations: {kb.equations}\n"
         f"Relevant Examples: {kb.examples}"
     )

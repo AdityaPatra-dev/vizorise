@@ -15,19 +15,16 @@ from src.config import SceneScript, TopicKnowledgeBase
 from src.knowledge.researcher import StageValidationError, ask_json
 from src.llm.client import get_config
 
-SCRIPT_SYSTEM_PROMPT = """You are an elite technical video scriptwriter (like 3Blue1Brown or ZacharyLLM).
-Every single scene in this video will be 100% dynamically generated from scratch (there are NO pre-built templates or fallback scenes).
-Write a deeply explained, punchy, visual-first narration script split into sequential macro-scenes (~15-35s each) totaling roughly the target duration.
+SCRIPT_SYSTEM_PROMPT = """You are a master technical teacher and video scriptwriter (like 3Blue1Brown or ZacharyLLM).
+Every scene is 100% dynamically generated from scratch (NO templates or fallbacks). Your job is to **genuinely teach a human student** from intuition to concrete mastery in sequential macro-scenes (~15-30s each).
 
-CRITICAL RULES (Richly Populated, Object-Dense, Speaker-Triggered Visuals):
-1. STORY-FIRST ARC: Structure scenes as: (a) Relatable problem in one concrete scenario (`running_example` from KnowledgeBase when applicable), (b) Naive/baseline attempt and why it fails visually, (c) Core mechanism with plain-English intuition behind any math/code, (d) Side-by-side comparison or tradeoff on the same scenario.
-2. WRITE FOR VISUAL SHOWING (ZERO ABSTRACT FILLER & READABLE SCALE): Write concrete, visualizable narration where EVERY clause introduces, moves, highlights, compares, or transforms a specific visual object on screen. When illustrating large datasets (e.g. 10,000 items or 1M requests), NEVER ask to draw 10,000 literal tiles/boxes—always show a **readable 8-12 element sample** (with real numbers/labels) paired with a `BarSeries` or `ScatterPlot` or counter for scale. Never write vague essay sentences that leave the screen idle.
-3. SPEAKER-TRIGGERED OBJECT LIFECYCLE: Emit detailed `visual_cues` in exact spoken order using the format `"[on '<trigger words>'] <action: mount/move/highlight/remove specific object>"`. Explicitly note when old objects should exit so non-required items are cleared before new ones enter.
-4. ADAPTIVE PACING: Use crisp, natural spoken narration (~130-150 wpm). Only insert `[pause:1.5s]` or `[pause:2.5s]` right after a complex equation or plot completes—never mid-sentence.
-5. Choose `preferred_renderer` per scene:
-   - "remotion" for dynamic custom React/SVG compositions (data plots, error boxes, KaTeX math, system flows, code windows, comparisons, custom diagrams).
-   - "manim" for continuous geometry, vector projections, calculus curves, or 3D-like transformations.
-5. Return ONLY valid JSON:
+PEDAGOGY & VISUAL-SHOWING RULES:
+1. TEACH WHY BEFORE HOW: Structure the arc as: (a) Concrete problem & why the naive baseline is slow/broken, (b) Core insight in plain English, (c) Step-by-step worked example with **real numbers/values** (e.g. a 10-element sorted array `[2,5,8,12,16,23,38,56,72,91]` tracing exact `low`, `mid`, `high` steps), (d) Complexity/tradeoff payoff + pseudocode/formula.
+2. WRITE FOR VISUAL SHOWING (NO EMPTY TALK): Every clause must introduce, move, highlight, or compare a specific visual object on screen. For large scale (1,000 or 1M items), show a **readable 8-12 element sample** paired with a chart or counter—never ask to draw 1,000 tiny boxes.
+3. SPEAKER-TRIGGERED LIFECYCLE: Emit `visual_cues` in spoken order: `"[on '<trigger words>'] <mount/move/highlight/dock/remove specific object>"`.
+4. PACING: Crisp, conversational teaching (~130-150 wpm). Use `[pause:1.5s]` only after a key insight or formula settles.
+5. `preferred_renderer`: `"remotion"` for custom React/SVG diagrams, arrays, code windows, tables, formulas, and charts; `"manim"` for continuous geometry, vectors, or calculus curves.
+6. Return ONLY valid JSON:
 {
   "scenes": [
     {
@@ -57,7 +54,8 @@ async def write_scene_scripts(
     prompt = (
         f"Topic: {kb.topic}\n"
         f"Audience: {kb.audience}\n"
-        f"Target duration: ~{target_duration_sec}s (~{target_words} words total across ~{target_scenes} sequential scenes)\n\n"
+        f"Target duration: ~{target_duration_sec}s (~{target_words} words total across ~{target_scenes} sequential scenes)\n"
+        f"Locked Running Example (MUST use these exact values consistently across scenes): {kb.running_example}\n\n"
         f"Knowledge Base:\n{kb.model_dump_json(indent=2)}"
     )
     data = await ask_json(

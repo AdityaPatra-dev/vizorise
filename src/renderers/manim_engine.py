@@ -176,7 +176,7 @@ async def render_manim_scene(
         f"Animation Beats:\n{beat_summary}\n"
     )
     scene_body = _strip_fences(
-        await simple_prompt(prompt=prompt, system_prompt=MANIM_SYSTEM_PROMPT, temperature=0.3)
+        await simple_prompt(prompt=prompt, system_prompt=MANIM_SYSTEM_PROMPT, model=cfg.code_model, temperature=0.3)
     )
 
     manim_bin = _find_manim_bin()
@@ -239,7 +239,7 @@ async def render_manim_scene(
                                 f"{scene_body}"
                             )
                             scene_body = _strip_fences(
-                                await simple_prompt(prompt=fix_prompt, system_prompt=MANIM_SYSTEM_PROMPT, temperature=0.2)
+                                await simple_prompt(prompt=fix_prompt, system_prompt=MANIM_SYSTEM_PROMPT, model=cfg.code_model, temperature=0.2)
                             )
                             continue
                     except Exception:
@@ -259,7 +259,7 @@ async def render_manim_scene(
                 f"and return ONLY valid Python code:\n{scene_body}"
             )
             scene_body = _strip_fences(
-                await simple_prompt(prompt=fix_prompt, system_prompt=MANIM_SYSTEM_PROMPT, temperature=0.2)
+                await simple_prompt(prompt=fix_prompt, system_prompt=MANIM_SYSTEM_PROMPT, model=cfg.code_model, temperature=0.2)
             )
         else:
             break

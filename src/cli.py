@@ -53,7 +53,7 @@ async def _run_pipeline(
 
     # 1. Knowledge Engine
     kb_path = output_root / "knowledge_base.json"
-    if kb_path.exists() and not force and only_scene:
+    if kb_path.exists() and not force:
         from src.config import TopicKnowledgeBase
         kb = TopicKnowledgeBase.model_validate_json(kb_path.read_text(encoding="utf-8"))
     else:
@@ -63,7 +63,7 @@ async def _run_pipeline(
 
     # 2. Educational Scriptwriter
     scripts_path = output_root / "scripts.json"
-    if scripts_path.exists() and not force and only_scene:
+    if scripts_path.exists() and not force:
         import json
         from src.config import SceneScript
         scripts = [SceneScript(**s) for s in json.loads(scripts_path.read_text(encoding="utf-8"))]
@@ -95,7 +95,7 @@ async def _run_pipeline(
 
         # 4. Creative Director -> SceneSpec
         spec_path = scene_dir / "scene_spec.json"
-        if spec_path.exists() and not force and not is_target:
+        if spec_path.exists() and not force and only_scene != script.scene_id:
             from src.config import SceneSpec
             spec = SceneSpec.model_validate_json(spec_path.read_text(encoding="utf-8"))
         else:

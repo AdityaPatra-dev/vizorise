@@ -35,10 +35,14 @@ class LLMConfig:
     base_url: Optional[str] = os.getenv("LLM_BASE_URL")
     extra_headers: Optional[dict] = None
 
+    # Optional work-specific model overrides (fall back to LLM_MODEL when unset)
+    code_model: Optional[str] = os.getenv("CODE_MODEL") or None
+    storyboard_model: Optional[str] = os.getenv("STORYBOARD_MODEL") or None
+
     # VLM (vision-language model) — optional, falls back to LLM settings
-    vlm_model: Optional[str] = os.getenv("VLM_MODEL")
-    vlm_api_key: Optional[str] = os.getenv("VLM_API_KEY")
-    vlm_base_url: Optional[str] = os.getenv("VLM_BASE_URL")
+    vlm_model: Optional[str] = os.getenv("VLM_MODEL") or None
+    vlm_api_key: Optional[str] = os.getenv("VLM_API_KEY") or None
+    vlm_base_url: Optional[str] = os.getenv("VLM_BASE_URL") or None
 
     # Concurrency & Retry
     concurrency: int = int(os.getenv("LLM_CONCURRENCY", "2"))
@@ -51,6 +55,7 @@ class LLMConfig:
 
     # Fallback chain (comma-separated models tried in order if primary fails)
     fallback_models: list[str] = None  # type: ignore[assignment]
+    vlm_fallback_models: list[str] = None  # type: ignore[assignment]
 
     def __post_init__(self):
         extra_headers_str = os.getenv("LLM_EXTRA_HEADERS")
@@ -59,6 +64,10 @@ class LLMConfig:
         raw_fallbacks = os.getenv("LLM_FALLBACK_MODELS", "")
         self.fallback_models = [
             m.strip() for m in raw_fallbacks.split(",") if m.strip()
+        ]
+        raw_vlm_fallbacks = os.getenv("VLM_FALLBACK_MODELS", "")
+        self.vlm_fallback_models = [
+            m.strip() for m in raw_vlm_fallbacks.split(",") if m.strip()
         ]
 
 
@@ -89,6 +98,9 @@ def get_semaphore() -> asyncio.Semaphore:
 def is_retryable_error(error: Exception) -> bool:
     """Check if an error is retryable (rate limit, server error, timeout)."""
     error_str = str(error).lower()
+    # FreeLLMAPI cooldowns ("9 keys are paused...") last minutes; skip straight to fallback model
+    if "keys are paused" in error_str or "key is paused" in error_str:
+        return False
     if "rate limit" in error_str or "429" in error_str:
         return True
     if any(code in error_str for code in ["500", "502", "503", "504"]):
@@ -270,8 +282,9 @@ async def vlm_completion(
     if config.extra_headers:
         request_params["extra_headers"] = config.extra_headers
 
+    vlm_fallbacks = config.vlm_fallback_models or config.fallback_models or []
     models_to_try = [vlm_model] + [
-        m for m in (config.fallback_models or []) if m != vlm_model
+        m for m in vlm_fallbacks if m != vlm_model
     ]
     last_err: Optional[Exception] = None
     for idx, candidate_model in enumerate(models_to_try):

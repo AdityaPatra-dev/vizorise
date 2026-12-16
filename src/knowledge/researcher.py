@@ -87,6 +87,7 @@ async def ask_json(
         raw = await simple_prompt(
             prompt=prompt,
             system_prompt=system_prompt,
+            model=cfg.storyboard_model,
             temperature=temperature,
             **kwargs,
         )
@@ -94,6 +95,7 @@ async def ask_json(
         raw = await simple_prompt(
             prompt=prompt,
             system_prompt=system_prompt,
+            model=cfg.storyboard_model,
             temperature=temperature,
         )
 
@@ -112,6 +114,7 @@ async def ask_json(
     repaired = await simple_prompt(
         prompt=repair_prompt,
         system_prompt="You are a strict JSON formatter. Return ONLY a single valid JSON object.",
+        model=cfg.storyboard_model,
         temperature=0.1,
     )
     return extract_json_object(repaired)

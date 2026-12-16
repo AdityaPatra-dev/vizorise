@@ -21,14 +21,14 @@ const SLOT_TRANSFORMS: Record<
   StageSlotName,
   { scale: number; x: number; y: number; opacity: number }
 > = {
-  main: { scale: 1.0, x: 0, y: 20, opacity: 1 },
-  dock_tl: { scale: 0.45, x: -530, y: -255, opacity: 0.9 },
-  dock_tr: { scale: 0.45, x: 530, y: -255, opacity: 0.9 },
-  dock_bl: { scale: 0.45, x: -530, y: 255, opacity: 0.9 },
-  dock_br: { scale: 0.45, x: 530, y: 255, opacity: 0.9 },
-  dock_top: { scale: 0.5, x: 0, y: -275, opacity: 0.92 },
-  dock_left: { scale: 0.62, x: -460, y: 20, opacity: 0.95 },
-  dock_right: { scale: 0.62, x: 460, y: 20, opacity: 0.95 },
+  main: { scale: 0.88, x: 0, y: 30, opacity: 1 },
+  dock_tl: { scale: 0.50, x: -600, y: -255, opacity: 0.94 },
+  dock_tr: { scale: 0.50, x: 600, y: -255, opacity: 0.94 },
+  dock_bl: { scale: 0.50, x: -600, y: 305, opacity: 0.94 },
+  dock_br: { scale: 0.50, x: 600, y: 305, opacity: 0.94 },
+  dock_top: { scale: 0.58, x: 0, y: -270, opacity: 0.95 },
+  dock_left: { scale: 0.58, x: -590, y: 30, opacity: 0.96 },
+  dock_right: { scale: 0.58, x: 590, y: 30, opacity: 0.96 },
   hidden: { scale: 0.85, x: 0, y: 30, opacity: 0 },
 };
 
@@ -63,13 +63,21 @@ export const StageSlot: React.FC<StageSlotProps> = ({ keyframes, children }) => 
   }
 
   const sorted = [...keyframes].sort((a, b) => a.frame - b.frame);
-  const first = SLOT_TRANSFORMS[sorted[0].slot] || SLOT_TRANSFORMS.main;
-  let scale = first.scale;
-  let x = first.x;
-  let y = first.y;
-  let opacity = first.opacity;
+  const startAtZero = sorted[0].frame <= 0;
+  let scale = startAtZero
+    ? (SLOT_TRANSFORMS[sorted[0].slot] || SLOT_TRANSFORMS.main).scale
+    : SLOT_TRANSFORMS.hidden.scale;
+  let x = startAtZero
+    ? (SLOT_TRANSFORMS[sorted[0].slot] || SLOT_TRANSFORMS.main).x
+    : SLOT_TRANSFORMS.hidden.x;
+  let y = startAtZero
+    ? (SLOT_TRANSFORMS[sorted[0].slot] || SLOT_TRANSFORMS.main).y
+    : SLOT_TRANSFORMS.hidden.y;
+  let opacity = startAtZero
+    ? (SLOT_TRANSFORMS[sorted[0].slot] || SLOT_TRANSFORMS.main).opacity
+    : 0;
 
-  for (let i = 1; i < sorted.length; i++) {
+  for (let i = startAtZero ? 1 : 0; i < sorted.length; i++) {
     const kf = sorted[i];
     if (frame < kf.frame) {
       break;

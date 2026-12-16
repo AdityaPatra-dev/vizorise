@@ -1,6 +1,7 @@
 import React from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { spring, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 import { getLength, getPointAtLength } from "@remotion/paths";
 import { DEFAULT_STYLE, VideoStyleTokens, safeInterpolate } from "../design/tokens";
 
@@ -13,9 +14,15 @@ export const EditorialBackdrop: React.FC<{
   style?: VideoStyleTokens;
   children: React.ReactNode;
 }> = ({
+  title,
+  badge,
+  progress,
   style = DEFAULT_STYLE,
   children,
 }) => {
+  const clampedProgress =
+    typeof progress === "number" ? Math.min(1, Math.max(0, progress)) : null;
+
   return (
     <div
       style={{
@@ -27,9 +34,8 @@ export const EditorialBackdrop: React.FC<{
         color: style.text_primary,
         overflow: "hidden",
         display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "32px 48px",
+        flexDirection: "column",
+        padding: "28px 56px 32px",
         boxSizing: "border-box",
       }}
     >
@@ -47,13 +53,69 @@ export const EditorialBackdrop: React.FC<{
         <rect width="100%" height="100%" fill="url(#vizorise-dot-grid)" />
       </svg>
 
-      {/* Full-bleed main stage (no rigid header/footer chrome) */}
+      {/* Clean editorial header + progress bar */}
+      {(title || badge || clampedProgress !== null) && (
+        <div
+          style={{
+            position: "relative",
+            zIndex: 3,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+            marginBottom: 12,
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16 }}>
+            <div
+              style={{
+                fontFamily: style.font_serif || style.font_sans,
+                fontSize: 32,
+                fontWeight: 700,
+                color: style.text_primary,
+                letterSpacing: "-0.01em",
+              }}
+            >
+              {title || ""}
+            </div>
+            {badge && (
+              <div
+                style={{
+                  fontFamily: style.font_mono,
+                  fontSize: 18,
+                  color: style.accent_primary,
+                  border: `1px solid ${style.border_color}`,
+                  backgroundColor: style.surface_color,
+                  borderRadius: 999,
+                  padding: "6px 16px",
+                }}
+              >
+                {badge}
+              </div>
+            )}
+          </div>
+          {clampedProgress !== null && (
+            <div style={{ width: "100%", height: 3, backgroundColor: "#2d3036", borderRadius: 2, overflow: "hidden" }}>
+              <div
+                style={{
+                  width: `${Math.round(clampedProgress * 1000) / 10}%`,
+                  height: "100%",
+                  backgroundColor: style.accent_primary,
+                }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Full-bleed main stage */}
       <div
         style={{
           position: "relative",
           zIndex: 2,
+          flex: 1,
           width: "100%",
-          height: "100%",
+          minHeight: 0,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -301,7 +363,7 @@ export const EditorialSpreadLayout: React.FC<{
   connectorLeftLabel?: string;
   connectorRightLabel?: string;
   bordered?: boolean;
-  style?: VideoStyleTokens;
+  style?: any;
 }> = ({
   left,
   center,
@@ -552,7 +614,9 @@ export const GaugeMeter: React.FC<{
 
 export interface CodeLineItem {
   num: number | string;
-  text: string;
+  text?: string;
+  code?: string;
+  highlight?: boolean;
   diff?: "add" | "remove" | null;
   dim?: boolean;
 }
@@ -562,7 +626,7 @@ export const CodeWindow: React.FC<{
   lines: CodeLineItem[];
   activeLine?: number;
   width?: number;
-  style?: VideoStyleTokens;
+  style?: any;
 }> = ({ filename = "server · pseudocode", lines, activeLine, width = 540, style = DEFAULT_STYLE }) => (
   <div
     style={{
@@ -640,7 +704,7 @@ export const CodeWindow: React.FC<{
                 whiteSpace: "pre",
               }}
             >
-              {line.text}
+              {line.text ?? line.code ?? ""}
             </span>
           </div>
         );
@@ -655,7 +719,7 @@ export const DataTableCard: React.FC<{
   rows: { cells: string[]; active?: boolean; dim?: boolean }[];
   accent?: string;
   width?: number;
-  style?: VideoStyleTokens;
+  style?: any;
 }> = ({ badge, headers, rows, accent = "#2dd4bf", width = 440, style = DEFAULT_STYLE }) => (
   <div style={{ position: "relative", width, paddingTop: 14 }}>
     <span
@@ -1001,7 +1065,7 @@ export const AnnotatedFormula: React.FC<{
   activeAnnotationIdx?: number;
   resultLine?: string;
   width?: number;
-  style?: VideoStyleTokens;
+  style?: any;
 }> = ({ title, latex, annotations = [], activeAnnotationIdx, resultLine, width = 580, style = DEFAULT_STYLE }) => {
   const html = React.useMemo(
     () => katex.renderToString(latex, { throwOnError: false, displayMode: true }),
@@ -1240,6 +1304,9 @@ export const ScatterPlot: React.FC<{
 
 export const BarSeries: React.FC<{
   values: number[];
+  labels?: string[];
+  colors?: string[];
+  maxValue?: number;
   threshold?: number;
   thresholdLabel?: string;
   caption?: string;
@@ -1249,6 +1316,9 @@ export const BarSeries: React.FC<{
   height?: number;
 }> = ({
   values,
+  labels,
+  colors,
+  maxValue,
   threshold,
   thresholdLabel,
   caption,
@@ -1257,29 +1327,44 @@ export const BarSeries: React.FC<{
   width = 520,
   height = 190,
 }) => {
-  const maxVal = Math.max(1, ...values, threshold || 0);
-  const barW = Math.max(8, Math.floor((width - 24) / Math.max(1, values.length)) - 4);
-  const baseH = height - 38;
+  const maxVal = Math.max(1, maxValue || 0, ...values, threshold || 0);
+  const barW = Math.max(8, Math.floor((width - 24) / Math.max(1, values.length)) - 6);
+  const baseH = height - (labels ? 54 : 38);
   const threshY = threshold !== undefined ? baseH - (threshold / maxVal) * (baseH - 28) : null;
 
   return (
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} fill="none">
       {values.map((v, i) => {
         const localG = Math.min(1, Math.max(0, (growProgress * 1.4) - (i / Math.max(1, values.length)) * 0.4));
-        const bh = Math.max(2, Math.round((v / maxVal) * (baseH - 28) * localG));
+        const bh = Math.max(4, Math.round((v / maxVal) * (baseH - 28) * localG));
+        const barColor = (colors && colors[i]) || color;
+        const bx = 12 + i * (barW + 6);
         return (
-          <rect
-            key={i}
-            x={12 + i * (barW + 4)}
-            y={baseH - bh}
-            width={barW}
-            height={bh}
-            rx="2"
-            fill={color}
-            fillOpacity="0.45"
-            stroke={color}
-            strokeWidth="1.5"
-          />
+          <g key={i}>
+            <rect
+              x={bx}
+              y={baseH - bh}
+              width={barW}
+              height={bh}
+              rx="3"
+              fill={barColor}
+              fillOpacity="0.45"
+              stroke={barColor}
+              strokeWidth="1.5"
+            />
+            {labels && labels[i] && (
+              <text
+                x={bx + barW / 2}
+                y={baseH + 18}
+                textAnchor="middle"
+                fill="#d1d5db"
+                fontSize="14"
+                fontFamily="monospace"
+              >
+                {labels[i]}
+              </text>
+            )}
+          </g>
         );
       })}
       {threshY !== null && (
@@ -1297,6 +1382,194 @@ export const BarSeries: React.FC<{
           {caption}
         </text>
       )}
+    </svg>
+  );
+};
+
+export const ArrayTape: React.FC<{
+  items: { value: string | number; label?: string; state?: string }[];
+  pointers?: { label: string; index: number; color?: string; position?: string }[];
+  groups?: { start: number; end: number; label?: string; color?: string }[];
+  title?: string;
+  width?: number;
+}> = ({ items, pointers = [], groups = [], title, width = 960 }) => {
+  const n = Math.max(1, items.length);
+  const padX = 24;
+  const gap = n > 10 ? 6 : 10;
+  const cellW = Math.min(76, Math.max(40, Math.floor((width - padX * 2 - gap * (n - 1)) / n)));
+  const totalW = n * cellW + (n - 1) * gap;
+  const startX = Math.max(padX, Math.floor((width - totalW) / 2));
+  const cellH = 56;
+  const topSpace = pointers.some((p) => (p.position || "top") === "top") ? 58 : 26;
+  const botSpace = (groups.length > 0 ? 34 : 0) + (pointers.some((p) => p.position === "bottom") ? 46 : 26);
+  const svgH = topSpace + cellH + botSpace;
+
+  const stateStyle = (st?: string) => {
+    switch (st) {
+      case "active":
+      case "mid":
+        return { fill: "#f59e0b", bg: "rgba(245,158,11,0.18)", text: "#fef3c7", op: 1 };
+      case "compare":
+        return { fill: "#60a5fa", bg: "rgba(96,165,250,0.18)", text: "#dbeafe", op: 1 };
+      case "sorted":
+        return { fill: "#22c55e", bg: "rgba(34,197,94,0.18)", text: "#dcfce7", op: 1 };
+      case "split":
+        return { fill: "#8b5cf6", bg: "rgba(139,92,246,0.18)", text: "#ede9fe", op: 1 };
+      case "discarded":
+        return { fill: "#374151", bg: "rgba(55,65,81,0.15)", text: "#6b7280", op: 0.32 };
+      default:
+        return { fill: "#4b5563", bg: "#222428", text: "#f3f4f6", op: 1 };
+    }
+  };
+
+  const topCountByIdx: Record<number, number> = {};
+  const botCountByIdx: Record<number, number> = {};
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+      {title && (
+        <div style={{ fontSize: 16, fontWeight: 700, color: "#9ca3af", fontFamily: "Georgia, serif", letterSpacing: "0.04em" }}>
+          {title}
+        </div>
+      )}
+      <svg width={width} height={svgH} viewBox={`0 0 ${width} ${svgH}`} fill="none">
+        {items.map((item, i) => {
+          const x = startX + i * (cellW + gap);
+          const y = topSpace;
+          const st = stateStyle(item.state);
+          return (
+            <g key={i} opacity={st.op}>
+              <rect x={x} y={y} width={cellW} height={cellH} rx="8" fill={st.bg} stroke={st.fill} strokeWidth="2.2" />
+              <text x={x + cellW / 2} y={y + 35} textAnchor="middle" fill={st.text} fontSize={cellW < 50 ? 18 : 22} fontWeight="700" fontFamily="monospace">
+                {String(item.value)}
+              </text>
+              <text x={x + cellW / 2} y={y + cellH + 18} textAnchor="middle" fill="#6b7280" fontSize="13" fontFamily="monospace">
+                {item.label ?? String(i)}
+              </text>
+            </g>
+          );
+        })}
+
+        {groups.map((g, gi) => {
+          const s = Math.max(0, Math.min(n - 1, g.start));
+          const e = Math.max(s, Math.min(n - 1, g.end));
+          const gx1 = startX + s * (cellW + gap);
+          const gx2 = startX + e * (cellW + gap) + cellW;
+          const gy = topSpace + cellH + 26;
+          const gc = g.color || "#8b5cf6";
+          return (
+            <g key={`grp-${gi}`}>
+              <path d={`M ${gx1} ${gy - 4} L ${gx1} ${gy + 4} L ${gx2} ${gy + 4} L ${gx2} ${gy - 4}`} stroke={gc} strokeWidth="2" fill="none" />
+              {g.label && (
+                <text x={(gx1 + gx2) / 2} y={gy + 20} textAnchor="middle" fill={gc} fontSize="14" fontWeight="700" fontFamily="monospace">
+                  {g.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+        {pointers.map((p, pi) => {
+          const idx = Math.max(0, Math.min(n - 1, p.index));
+          const cx = startX + idx * (cellW + gap) + cellW / 2;
+          const pos = p.position || "top";
+          const pc = p.color || "#f59e0b";
+          if (pos === "top") {
+            const stack = topCountByIdx[idx] || 0;
+            topCountByIdx[idx] = stack + 1;
+            const py = topSpace - 10 - stack * 22;
+            return (
+              <g key={`ptr-${pi}`}>
+                <text x={cx} y={py - 12} textAnchor="middle" fill={pc} fontSize="15" fontWeight="700" fontFamily="monospace">
+                  {p.label}
+                </text>
+                {stack === 0 && <path d={`M ${cx} ${py - 6} L ${cx} ${topSpace - 4}`} stroke={pc} strokeWidth="2.2" />}
+              </g>
+            );
+          }
+          const stack = botCountByIdx[idx] || 0;
+          botCountByIdx[idx] = stack + 1;
+          const py = topSpace + cellH + 34 + stack * 20;
+          return (
+            <g key={`ptr-${pi}`}>
+              <text x={cx} y={py + 14} textAnchor="middle" fill={pc} fontSize="15" fontWeight="700" fontFamily="monospace">
+                {p.label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
+type DivideNode = { label: string; sublabel?: string; state?: string };
+export const SmoothStep: React.FC<{
+  triggerFrame?: number;
+  children: React.ReactNode;
+}> = ({ triggerFrame = 0, children }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const elapsed = Math.max(0, frame - triggerFrame);
+  const p = spring({ frame: elapsed, fps, config: { damping: 18, stiffness: 90, mass: 0.85 } });
+  const opacity = frame < triggerFrame ? 0 : interpolate(p, [0, 1], [0, 1]);
+  const ty = frame < triggerFrame ? 14 : interpolate(p, [0, 1], [14, 0]);
+  return <div style={{ opacity, transform: `translateY(${ty}px)` }}>{children}</div>;
+};
+
+export const DivideTree: React.FC<{
+  levels: ({ sublabel?: string; nodes: DivideNode[] } | DivideNode[])[];
+  width?: number;
+  height?: number;
+}> = ({ levels, width = 920, height = 340 }) => {
+  const L = Math.max(1, levels.length);
+  const rowH = Math.floor((height - 20) / L);
+  const nodeColor = (st?: string) => {
+    if (st === "active") return { stroke: "#f59e0b", fill: "rgba(245,158,11,0.18)", text: "#fef3c7", op: 1 };
+    if (st === "sorted") return { stroke: "#22c55e", fill: "rgba(34,197,94,0.18)", text: "#dcfce7", op: 1 };
+    if (st === "dim") return { stroke: "#374151", fill: "rgba(55,65,81,0.14)", text: "#6b7280", op: 0.38 };
+    return { stroke: "#60a5fa", fill: "rgba(96,165,250,0.12)", text: "#e5e7eb", op: 1 };
+  };
+
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} fill="none">
+      {levels.map((lvl, li) => {
+        const nodes = Array.isArray(lvl) ? lvl : lvl.nodes;
+        const count = Math.max(1, nodes.length);
+        const y = 14 + li * rowH;
+        const boxH = Math.min(44, Math.max(30, rowH - 22));
+        const slotW = (width - 24) / count;
+        const boxW = Math.min(260, Math.max(64, slotW - 14));
+        return (
+          <g key={`lvl-${li}`}>
+            {nodes.map((node, ni) => {
+              const cx = 12 + slotW * (ni + 0.5);
+              const x = cx - boxW / 2;
+              const st = nodeColor(node.state);
+              const nextRaw = levels[li + 1];
+              const nextNodes = nextRaw ? (Array.isArray(nextRaw) ? nextRaw : nextRaw.nodes) : undefined;
+              const leftChildIdx = ni * 2;
+              const rightChildIdx = ni * 2 + 1;
+              const nextSlotW = nextNodes ? (width - 24) / Math.max(1, nextNodes.length) : 0;
+              const nextY = 14 + (li + 1) * rowH;
+              return (
+                <g key={`n-${li}-${ni}`} opacity={st.op}>
+                  {nextNodes && nextNodes[leftChildIdx] && (
+                    <line x1={cx} y1={y + boxH} x2={12 + nextSlotW * (leftChildIdx + 0.5)} y2={nextY} stroke="#374151" strokeWidth="1.6" />
+                  )}
+                  {nextNodes && nextNodes[rightChildIdx] && (
+                    <line x1={cx} y1={y + boxH} x2={12 + nextSlotW * (rightChildIdx + 0.5)} y2={nextY} stroke="#374151" strokeWidth="1.6" />
+                  )}
+                  <rect x={x} y={y} width={boxW} height={boxH} rx="7" fill={st.fill} stroke={st.stroke} strokeWidth="1.8" />
+                  <text x={cx} y={y + boxH / 2 + 5} textAnchor="middle" fill={st.text} fontSize={boxW < 100 ? 13 : 15} fontWeight="700" fontFamily="monospace">
+                    {node.label}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        );
+      })}
     </svg>
   );
 };
